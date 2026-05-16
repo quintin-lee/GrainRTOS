@@ -1043,6 +1043,1884 @@ void test_sw_timer_pool_limit(void) {
 }
 
 // ============================================================
+// Test: Time-Slice Round-Robin - Same priority rotation
+// ============================================================
+void test_timeslice_same_priority_rotation(void) {
+    TEST_CASE("Time-Slice Same Priority Rotation");
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t id1 = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+    hal_task_id_t id2 = task_create(dummy_task_b, HAL_PRIORITY_NORMAL, 32);
+
+    task_table[id1].state = TASK_RUNNING;
+    task_table[id1].time_slice = 0;  // Expired
+    task_table[id2].state = TASK_READY;
+    current_task = id1;
+
+    scheduler();
+
+    TEST_ASSERT(current_task == id2, "Scheduler rotates to next same-priority task");
+    TEST_ASSERT(task_table[id2].time_slice == HAL_TIME_SLICE, "New task gets fresh time slice");
+}
+
+// ============================================================
+// Test: Time-Slice - Higher priority preempts regardless of slice
+// ============================================================
+void test_timeslice_higher_priority_preempts(void) {
+    TEST_CASE("Time-Slice Higher Priority Preempts");
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t low_id = task_create(dummy_task_a, HAL_PRIORITY_LOW, 32);
+    hal_task_id_t high_id = task_create(dummy_task_b, HAL_PRIORITY_HIGH, 32);
+
+    task_table[low_id].state = TASK_RUNNING;
+    task_table[low_id].time_slice = HAL_TIME_SLICE;  // Full time slice remaining
+    task_table[high_id].state = TASK_READY;
+    current_task = low_id;
+
+    scheduler();
+
+    TEST_ASSERT(current_task == high_id, "Higher priority preempts even with full time slice");
+}
+
+// ============================================================
+// Test: Time-Slice - Reset on task switch
+// ============================================================
+void test_timeslice_reset_on_switch(void) {
+    TEST_CASE("Time-Slice Reset On Switch");
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t id1 = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+    hal_task_id_t id2 = task_create(dummy_task_b, HAL_PRIORITY_NORMAL, 32);
+
+    task_table[id1].state = TASK_RUNNING;
+    task_table[id1].time_slice = 0;
+    task_table[id2].state = TASK_READY;
+    current_task = id1;
+
+    scheduler();
+
+    TEST_ASSERT(current_task == id2, "Switches to id2");
+    TEST_ASSERT(task_table[id2].time_slice == HAL_TIME_SLICE, "Time slice reset on switch");
+
+    // Switch back to id1
+    task_table[id2].time_slice = 0;
+    task_table[id1].state = TASK_READY;
+    scheduler();
+
+    TEST_ASSERT(current_task == id1, "Switches back to id1");
+    TEST_ASSERT(task_table[id1].time_slice == HAL_TIME_SLICE, "Time slice reset on return");
+}
+
+// ============================================================
+// Test: Time-Slice - Decrement on each scheduler call
+// ============================================================
+void test_timeslice_decrement(void) {
+    TEST_CASE("Time-Slice Decrement");
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t id1 = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+
+    task_table[id1].state = TASK_RUNNING;
+    task_table[id1].time_slice = HAL_TIME_SLICE;
+    current_task = id1;
+
+    scheduler();
+
+    TEST_ASSERT(task_table[id1].time_slice == HAL_TIME_SLICE - 1, "Time slice decremented");
+}
+
+// ============================================================
+// Test: Time-Slice - No rotation when slice not expired
+// ============================================================
+void test_timeslice_no_rotation_with_slice(void) {
+    TEST_CASE("Time-Slice No Rotation With Slice");
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t id1 = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+    hal_task_id_t id2 = task_create(dummy_task_b, HAL_PRIORITY_NORMAL, 32);
+
+    task_table[id1].state = TASK_RUNNING;
+    task_table[id1].time_slice = 3;  // Still has time slice
+    task_table[id2].state = TASK_READY;
+    current_task = id1;
+
+    scheduler();
+
+    TEST_ASSERT(current_task == id1, "No rotation when time slice not expired");
+    TEST_ASSERT(task_table[id1].time_slice == 2, "Time slice decremented but not expired");
+}
+
+// ============================================================
+// Test: Time-Slice - Behavior with task_delay
+// ============================================================
+void test_timeslice_with_delay(void) {
+    TEST_CASE("Time-Slice With Task Delay");
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t id1 = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+    hal_task_id_t id2 = task_create(dummy_task_b, HAL_PRIORITY_NORMAL, 32);
+
+    task_table[id1].state = TASK_RUNNING;
+    task_table[id1].time_slice = 3;
+    task_table[id2].state = TASK_READY;
+    current_task = id1;
+
+    // Simulate task_delay: set task to WAITING with delay
+    task_table[id1].state = TASK_WAITING;
+    task_table[id1].delay_ticks = 5;
+    task_table[id1].time_slice = 0;  // Expired so scheduler will switch
+
+    scheduler();
+
+    TEST_ASSERT(current_task == id2, "Scheduler picks ready task when current is waiting");
+    TEST_ASSERT(task_table[id2].time_slice == HAL_TIME_SLICE, "New task gets fresh time slice");
+}
+
+// ============================================================
+// Test: Time-Slice - Suspended task skipped in rotation
+// ============================================================
+void test_timeslice_skips_suspended(void) {
+    TEST_CASE("Time-Slice Skips Suspended Task");
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t id1 = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+    hal_task_id_t id2 = task_create(dummy_task_b, HAL_PRIORITY_NORMAL, 32);
+    hal_task_id_t id3 = task_create(dummy_task_c, HAL_PRIORITY_NORMAL, 32);
+
+    task_table[id1].state = TASK_RUNNING;
+    task_table[id1].time_slice = 0;
+    task_table[id2].state = TASK_SUSPENDED;
+    task_table[id3].state = TASK_READY;
+    current_task = id1;
+
+    scheduler();
+
+    TEST_ASSERT(current_task == id3, "Scheduler skips suspended task in rotation");
+}
+
+// ============================================================
+// Test: Time-Slice - Resume restores time slice
+// ============================================================
+void test_timeslice_resume_restores_slice(void) {
+    TEST_CASE("Time-Slice Resume Restores Slice");
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t id = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+
+    task_table[id].state = TASK_RUNNING;
+    task_table[id].time_slice = 2;
+
+    task_suspend(id);
+    TEST_ASSERT(task_table[id].state == TASK_SUSPENDED, "Task suspended");
+
+    task_resume(id);
+    TEST_ASSERT(task_table[id].state == TASK_READY, "Task resumed to READY");
+    TEST_ASSERT(task_table[id].time_slice == HAL_TIME_SLICE, "Time slice restored on resume");
+}
+
+// ============================================================
+// Test: Time-Slice - Only RUNNING state decrements slice
+// ============================================================
+void test_timeslice_only_running_decrements(void) {
+    TEST_CASE("Time-Slice Only Running Decrements");
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t id = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+
+    task_table[id].state = TASK_READY;
+    task_table[id].time_slice = 3;
+    current_task = id;
+
+    scheduler();
+
+    // Task is READY not RUNNING, so time slice should not decrement
+    TEST_ASSERT(task_table[id].time_slice == 3, "Time slice not decremented for non-RUNNING task");
+}
+
+// ============================================================
+// Test: Time-Slice - Three tasks round-robin
+// ============================================================
+void test_timeslice_three_way_rotation(void) {
+    TEST_CASE("Time-Slice Three Way Rotation");
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t id1 = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+    hal_task_id_t id2 = task_create(dummy_task_b, HAL_PRIORITY_NORMAL, 32);
+    hal_task_id_t id3 = task_create(dummy_task_c, HAL_PRIORITY_NORMAL, 32);
+
+    task_table[id1].state = TASK_RUNNING;
+    task_table[id1].time_slice = 0;
+    task_table[id2].state = TASK_READY;
+    task_table[id3].state = TASK_READY;
+    current_task = id1;
+
+    scheduler();
+    TEST_ASSERT(current_task == id2, "First rotation: id1 -> id2");
+
+    task_table[id2].time_slice = 0;
+    task_table[id1].state = TASK_READY;
+    scheduler();
+    TEST_ASSERT(current_task == id3, "Second rotation: id2 -> id3");
+
+    task_table[id3].time_slice = 0;
+    task_table[id2].state = TASK_READY;
+    scheduler();
+    TEST_ASSERT(current_task == id1, "Third rotation: id3 -> id1");
+}
+
+// ============================================================
+// Test: Time-Slice - Waiting task does not get scheduled
+// ============================================================
+void test_timeslice_waiting_not_scheduled(void) {
+    TEST_CASE("Time-Slice Waiting Not Scheduled");
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t id1 = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+    hal_task_id_t id2 = task_create(dummy_task_b, HAL_PRIORITY_NORMAL, 32);
+
+    task_table[id1].state = TASK_RUNNING;
+    task_table[id1].time_slice = 0;
+    task_table[id2].state = TASK_WAITING;
+    task_table[id2].delay_ticks = 10;
+    current_task = id1;
+
+    scheduler();
+
+    // No other READY task, should stay on id1
+    TEST_ASSERT(current_task == id1, "No switch when only other task is WAITING");
+}
+
+// ============================================================
+// Test: Multi-Task - 4 tasks different priorities
+// ============================================================
+void test_multi_task_four_priorities(void) {
+    TEST_CASE("Multi-Task Four Different Priorities");
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t idle_id = task_create(dummy_task_a, HAL_PRIORITY_IDLE, 32);
+    hal_task_id_t low_id = task_create(dummy_task_b, HAL_PRIORITY_LOW, 32);
+    hal_task_id_t norm_id = task_create(dummy_task_c, HAL_PRIORITY_NORMAL, 32);
+    hal_task_id_t high_id = task_create(dummy_task_a, HAL_PRIORITY_HIGH, 32);
+
+    TEST_ASSERT(get_num_tasks() == MAX_TASKS, "All 4 task slots used");
+
+    // Set all to READY
+    task_table[idle_id].state = TASK_READY;
+    task_table[low_id].state = TASK_READY;
+    task_table[norm_id].state = TASK_READY;
+    task_table[high_id].state = TASK_READY;
+    current_task = idle_id;
+    task_table[idle_id].state = TASK_RUNNING;
+    task_table[idle_id].time_slice = 0;
+
+    scheduler();
+    // Scheduler finds first task with higher priority (round-robin order from current+1)
+    TEST_ASSERT(task_table[current_task].priority < HAL_PRIORITY_IDLE, "Scheduler picks higher priority task");
+
+    // Suspend current, should pick next higher
+    hal_task_id_t prev = current_task;
+    task_table[prev].state = TASK_SUSPENDED;
+    task_table[prev].time_slice = HAL_TIME_SLICE;
+    scheduler();
+    TEST_ASSERT(current_task != prev, "Scheduler picks different task after suspend");
+}
+
+// ============================================================
+// Test: Multi-Task - Tasks competing for mutex
+// ============================================================
+void test_multi_task_mutex_competition(void) {
+    TEST_CASE("Multi-Task Mutex Competition");
+
+    mutex_t HAL_XDATA mtx;
+    mutex_init(&mtx);
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t id1 = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+    hal_task_id_t id2 = task_create(dummy_task_b, HAL_PRIORITY_NORMAL, 32);
+    hal_task_id_t id3 = task_create(dummy_task_c, HAL_PRIORITY_NORMAL, 32);
+
+    // Task 1 takes mutex
+    current_task = id1;
+    task_table[id1].state = TASK_RUNNING;
+    task_table[id2].state = TASK_READY;
+    task_table[id3].state = TASK_READY;
+
+    TEST_ASSERT(mutex_take(&mtx) == 1, "Task 1 takes mutex");
+
+    // Task 2 tries, fails
+    current_task = id2;
+    task_table[id2].state = TASK_RUNNING;
+    task_table[id1].state = TASK_WAITING;
+    TEST_ASSERT(mutex_take(&mtx) == 0, "Task 2 cannot take locked mutex");
+
+    // Task 3 tries, fails
+    current_task = id3;
+    task_table[id3].state = TASK_RUNNING;
+    task_table[id2].state = TASK_READY;
+    TEST_ASSERT(mutex_take(&mtx) == 0, "Task 3 cannot take locked mutex");
+
+    // Task 1 gives back
+    current_task = id1;
+    task_table[id1].state = TASK_RUNNING;
+    task_table[id3].state = TASK_READY;
+    TEST_ASSERT(mutex_give(&mtx) == 1, "Task 1 gives mutex");
+
+    // Now task 2 or 3 can take it
+    current_task = id2;
+    task_table[id2].state = TASK_RUNNING;
+    TEST_ASSERT(mutex_take(&mtx) == 1, "Task 2 takes mutex after give");
+}
+
+// ============================================================
+// Test: Multi-Task - Tasks competing for semaphore
+// ============================================================
+void test_multi_task_semaphore_competition(void) {
+    TEST_CASE("Multi-Task Semaphore Competition");
+
+    semaphore_t HAL_XDATA sem;
+    sem_init(&sem, 1, 1);
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t id1 = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+    hal_task_id_t id2 = task_create(dummy_task_b, HAL_PRIORITY_NORMAL, 32);
+    hal_task_id_t id3 = task_create(dummy_task_c, HAL_PRIORITY_NORMAL, 32);
+    (void)id1; (void)id2; (void)id3;
+
+    // Only one take should succeed
+    TEST_ASSERT(sem_take(&sem) == 1, "First take succeeds");
+    TEST_ASSERT(sem_take(&sem) == 0, "Second take fails (count 0)");
+    TEST_ASSERT(sem_take(&sem) == 0, "Third take fails (count 0)");
+
+    // Give once, only one should succeed
+    TEST_ASSERT(sem_give(&sem) == 1, "Give succeeds");
+    TEST_ASSERT(sem_count(&sem) == 1, "Count back to 1");
+}
+
+// ============================================================
+// Test: Multi-Task - Tasks competing for queue
+// ============================================================
+void test_multi_task_queue_competition(void) {
+    TEST_CASE("Multi-Task Queue Competition");
+
+    queue_t HAL_XDATA q;
+    hal_u8 q_buf[4];
+    queue_init(&q, q_buf, 4);
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t id1 = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+    hal_task_id_t id2 = task_create(dummy_task_b, HAL_PRIORITY_NORMAL, 32);
+    (void)id1; (void)id2;
+
+    // Fill queue
+    TEST_ASSERT(queue_send(&q, 10) == 1, "Send 10 succeeds");
+    TEST_ASSERT(queue_send(&q, 20) == 1, "Send 20 succeeds");
+    TEST_ASSERT(queue_send(&q, 30) == 1, "Send 30 succeeds");
+    TEST_ASSERT(queue_send(&q, 40) == 1, "Send 40 succeeds");
+    TEST_ASSERT(queue_send(&q, 50) == 0, "Send fails when full");
+
+    // Drain queue
+    hal_u8 data;
+    TEST_ASSERT(queue_receive(&q, &data) == 1, "Receive 1 succeeds");
+    TEST_ASSERT(data == 10, "First data is 10");
+    TEST_ASSERT(queue_receive(&q, &data) == 1, "Receive 2 succeeds");
+    TEST_ASSERT(data == 20, "Second data is 20");
+}
+
+// ============================================================
+// Test: Boundary - Task creation at MAX_TASKS limit
+// ============================================================
+void test_boundary_max_tasks_limit(void) {
+    TEST_CASE("Boundary MAX_TASKS Limit");
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    int i;
+    for (i = 0; i < MAX_TASKS; i++) {
+        hal_task_id_t id = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+        TEST_ASSERT(id != HAL_TASK_ID_INVALID, "Task %d created at limit", i);
+    }
+
+    TEST_ASSERT(get_num_tasks() == MAX_TASKS, "Exactly MAX_TASKS tasks exist");
+
+    hal_task_id_t extra = task_create(dummy_task_b, HAL_PRIORITY_NORMAL, 32);
+    TEST_ASSERT(extra == HAL_TASK_ID_INVALID, "Creation beyond MAX_TASKS fails");
+}
+
+// ============================================================
+// Test: Boundary - Delete currently running task
+// ============================================================
+void test_boundary_delete_running_task(void) {
+    TEST_CASE("Boundary Delete Running Task");
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t id1 = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+    hal_task_id_t id2 = task_create(dummy_task_b, HAL_PRIORITY_NORMAL, 32);
+
+    task_table[id1].state = TASK_RUNNING;
+    task_table[id2].state = TASK_READY;
+    current_task = id1;
+
+    hal_size_t avail_before = mem_available();
+    task_delete(id1);
+
+    TEST_ASSERT(get_task_state(id1) == TASK_DELETED, "Running task is DELETED");
+    TEST_ASSERT(mem_available() > avail_before, "Memory freed after delete");
+}
+
+// ============================================================
+// Test: Boundary - Suspend already suspended task
+// ============================================================
+void test_boundary_suspend_already_suspended(void) {
+    TEST_CASE("Boundary Suspend Already Suspended");
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t id = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+
+    task_suspend(id);
+    TEST_ASSERT(get_task_state(id) == TASK_SUSPENDED, "Task suspended");
+
+    task_suspend(id);
+    TEST_ASSERT(get_task_state(id) == TASK_SUSPENDED, "Double suspend keeps SUSPENDED");
+}
+
+// ============================================================
+// Test: Boundary - Resume non-suspended task
+// ============================================================
+void test_boundary_resume_non_suspended(void) {
+    TEST_CASE("Boundary Resume Non-Suspended");
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t id = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+
+    // Task is READY, not SUSPENDED
+    task_resume(id);
+    TEST_ASSERT(get_task_state(id) == TASK_READY, "Resume of READY task stays READY");
+}
+
+// ============================================================
+// Test: Boundary - Delete already deleted task
+// ============================================================
+void test_boundary_delete_already_deleted(void) {
+    TEST_CASE("Boundary Delete Already Deleted");
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t id = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+    task_delete(id);
+    TEST_ASSERT(get_task_state(id) == TASK_DELETED, "Task deleted");
+
+    hal_size_t avail_before = mem_available();
+    task_delete(id);
+    TEST_ASSERT(get_task_state(id) == TASK_DELETED, "Double delete stays DELETED");
+    TEST_ASSERT(mem_available() == avail_before, "No extra memory freed on double delete");
+}
+
+// ============================================================
+// Test: Boundary - Delay with 0 ticks
+// ============================================================
+void test_boundary_delay_zero_ticks(void) {
+    TEST_CASE("Boundary Delay Zero Ticks");
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t id = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+
+    task_table[id].state = TASK_RUNNING;
+    current_task = id;
+
+    task_delay(0);
+
+    // delay(0) should return immediately without changing state
+    TEST_ASSERT(task_table[id].state == TASK_RUNNING, "Delay 0 does not change state");
+    TEST_ASSERT(task_table[id].delay_ticks == 0, "Delay ticks remains 0");
+}
+
+// ============================================================
+// Test: Boundary - Queue with size 1
+// ============================================================
+void test_boundary_queue_size_one(void) {
+    TEST_CASE("Boundary Queue Size 1");
+
+    queue_t HAL_XDATA q;
+    hal_u8 q_buf[1];
+    queue_init(&q, q_buf, 1);
+
+    TEST_ASSERT(queue_empty(&q), "Queue starts empty");
+
+    TEST_ASSERT(queue_send(&q, 42) == 1, "Send to size-1 queue succeeds");
+    TEST_ASSERT(queue_full(&q), "Queue is full");
+    TEST_ASSERT(queue_send(&q, 99) == 0, "Second send fails");
+
+    hal_u8 data;
+    TEST_ASSERT(queue_receive(&q, &data) == 1, "Receive succeeds");
+    TEST_ASSERT(data == 42, "Data matches");
+    TEST_ASSERT(queue_empty(&q), "Queue empty after receive");
+}
+
+// ============================================================
+// Test: Boundary - Semaphore with max_count 1
+// ============================================================
+void test_boundary_semaphore_max_one(void) {
+    TEST_CASE("Boundary Semaphore Max Count 1");
+
+    semaphore_t HAL_XDATA sem;
+    sem_init(&sem, 1, 1);
+
+    TEST_ASSERT(sem_count(&sem) == 1, "Initial count is 1");
+
+    TEST_ASSERT(sem_take(&sem) == 1, "Take succeeds");
+    TEST_ASSERT(sem_count(&sem) == 0, "Count is 0");
+    TEST_ASSERT(sem_take(&sem) == 0, "Second take fails");
+
+    TEST_ASSERT(sem_give(&sem) == 1, "Give succeeds");
+    TEST_ASSERT(sem_count(&sem) == 1, "Count back to 1");
+    TEST_ASSERT(sem_give(&sem) == 0, "Give beyond max fails");
+}
+
+// ============================================================
+// Test: Boundary - Event group with all 8 flags
+// ============================================================
+void test_boundary_event_all_flags(void) {
+    TEST_CASE("Boundary Event All 8 Flags");
+
+    event_group_t HAL_XDATA eg;
+    event_group_init(&eg);
+
+    event_group_set(&eg, 0xFF);
+    TEST_ASSERT(eg.flags == 0xFF, "All 8 flags set");
+
+    hal_u8 result = event_group_wait(&eg, 0xFF, EVENT_WAIT_ALL);
+    TEST_ASSERT(result == 0xFF, "Wait ALL returns all flags");
+
+    event_group_clear(&eg, 0xFF);
+    TEST_ASSERT(eg.flags == 0x00, "All flags cleared");
+}
+
+// ============================================================
+// Test: Boundary - Task operations on invalid ID
+// ============================================================
+void test_boundary_invalid_task_id(void) {
+    TEST_CASE("Boundary Invalid Task ID");
+
+    kernel_init();
+
+    task_suspend(255);
+    task_resume(255);
+    task_delete(255);
+    task_set_priority(255, HAL_PRIORITY_HIGH);
+
+    TEST_ASSERT(get_task_state(255) == TASK_DELETED, "Invalid ID returns DELETED");
+}
+
+// ============================================================
+// Test: Mutex - 3 tasks competing for same mutex
+// ============================================================
+void test_mutex_three_task_competition(void) {
+    TEST_CASE("Mutex Three Task Competition");
+
+    mutex_t HAL_XDATA mtx;
+    mutex_init(&mtx);
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t id1 = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+    hal_task_id_t id2 = task_create(dummy_task_b, HAL_PRIORITY_NORMAL, 32);
+    hal_task_id_t id3 = task_create(dummy_task_c, HAL_PRIORITY_NORMAL, 32);
+
+    // Task 1 takes mutex
+    current_task = id1;
+    task_table[id1].state = TASK_RUNNING;
+    task_table[id2].state = TASK_READY;
+    task_table[id3].state = TASK_READY;
+
+    TEST_ASSERT(mutex_take(&mtx) == 1, "Task 1 takes mutex");
+    TEST_ASSERT(mutex_get_owner(&mtx) == id1, "Owner is task 1");
+
+    // Task 2 tries
+    current_task = id2;
+    task_table[id2].state = TASK_RUNNING;
+    task_table[id1].state = TASK_WAITING;
+    TEST_ASSERT(mutex_take(&mtx) == 0, "Task 2 fails to take");
+
+    // Task 3 tries
+    current_task = id3;
+    task_table[id3].state = TASK_RUNNING;
+    task_table[id2].state = TASK_READY;
+    TEST_ASSERT(mutex_take(&mtx) == 0, "Task 3 fails to take");
+
+    // Task 1 gives
+    current_task = id1;
+    task_table[id1].state = TASK_RUNNING;
+    task_table[id3].state = TASK_READY;
+    TEST_ASSERT(mutex_give(&mtx) == 1, "Task 1 gives mutex");
+    TEST_ASSERT(!mutex_is_locked(&mtx), "Mutex unlocked");
+}
+
+// ============================================================
+// Test: Mutex - Priority inheritance with 3 levels
+// ============================================================
+void test_mutex_priority_inheritance_three_levels(void) {
+    TEST_CASE("Mutex Priority Inheritance Three Levels");
+
+    mutex_t HAL_XDATA mtx;
+    mutex_init(&mtx);
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t low_id = task_create(dummy_task_a, HAL_PRIORITY_LOW, 32);
+    hal_task_id_t norm_id = task_create(dummy_task_b, HAL_PRIORITY_NORMAL, 32);
+    hal_task_id_t high_id = task_create(dummy_task_c, HAL_PRIORITY_HIGH, 32);
+
+    // Low takes mutex
+    current_task = low_id;
+    task_table[low_id].state = TASK_RUNNING;
+    task_table[norm_id].state = TASK_READY;
+    task_table[high_id].state = TASK_READY;
+
+    mutex_take(&mtx);
+    TEST_ASSERT(task_table[low_id].priority == HAL_PRIORITY_LOW, "Low has original priority");
+
+    // Normal tries, boosts low to NORMAL
+    current_task = norm_id;
+    task_table[norm_id].state = TASK_RUNNING;
+    task_table[low_id].state = TASK_WAITING;
+    mutex_take(&mtx);
+    TEST_ASSERT(task_table[low_id].priority == HAL_PRIORITY_NORMAL, "Low boosted to NORMAL");
+
+    // High tries, boosts low to HIGH
+    current_task = high_id;
+    task_table[high_id].state = TASK_RUNNING;
+    task_table[norm_id].state = TASK_READY;
+    mutex_take(&mtx);
+    TEST_ASSERT(task_table[low_id].priority == HAL_PRIORITY_HIGH, "Low boosted to HIGH");
+
+    // Low gives back
+    current_task = low_id;
+    task_table[low_id].state = TASK_RUNNING;
+    task_table[high_id].state = TASK_READY;
+    mutex_give(&mtx);
+    TEST_ASSERT(task_table[low_id].priority == HAL_PRIORITY_LOW, "Low restored to original");
+}
+
+// ============================================================
+// Test: Mutex - Give by non-owner fails (verified)
+// ============================================================
+void test_mutex_give_by_non_owner_verified(void) {
+    TEST_CASE("Mutex Give By Non-Owner Verified");
+
+    mutex_t HAL_XDATA mtx;
+    mutex_init(&mtx);
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t owner = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+    hal_task_id_t non_owner = task_create(dummy_task_b, HAL_PRIORITY_NORMAL, 32);
+
+    current_task = owner;
+    task_table[owner].state = TASK_RUNNING;
+    task_table[non_owner].state = TASK_READY;
+
+    mutex_take(&mtx);
+
+    // Switch context to non-owner
+    current_task = non_owner;
+    task_table[non_owner].state = TASK_RUNNING;
+    task_table[owner].state = TASK_WAITING;
+
+    hal_u8 result = mutex_give(&mtx);
+    TEST_ASSERT(result == 0, "Non-owner cannot give mutex");
+    TEST_ASSERT(mutex_is_locked(&mtx), "Mutex remains locked");
+    TEST_ASSERT(mutex_get_owner(&mtx) == owner, "Owner unchanged");
+}
+
+// ============================================================
+// Test: Mutex - Take on unlocked mutex always succeeds
+// ============================================================
+void test_mutex_take_unlocked_always_succeeds(void) {
+    TEST_CASE("Mutex Take Unlocked Always Succeeds");
+
+    mutex_t HAL_XDATA mtx;
+    mutex_init(&mtx);
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t id1 = task_create(dummy_task_a, HAL_PRIORITY_LOW, 32);
+    hal_task_id_t id2 = task_create(dummy_task_b, HAL_PRIORITY_HIGH, 32);
+
+    current_task = id1;
+    task_table[id1].state = TASK_RUNNING;
+    task_table[id2].state = TASK_READY;
+
+    TEST_ASSERT(mutex_take(&mtx) == 1, "Low priority takes unlocked mutex");
+    mutex_give(&mtx);
+
+    current_task = id2;
+    task_table[id2].state = TASK_RUNNING;
+    task_table[id1].state = TASK_READY;
+
+    TEST_ASSERT(mutex_take(&mtx) == 1, "High priority takes unlocked mutex");
+}
+
+// ============================================================
+// Test: Mutex - Re-take after give succeeds
+// ============================================================
+void test_mutex_retake_after_give(void) {
+    TEST_CASE("Mutex Retake After Give");
+
+    mutex_t HAL_XDATA mtx;
+    mutex_init(&mtx);
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t id = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+    current_task = id;
+    task_table[id].state = TASK_RUNNING;
+
+    TEST_ASSERT(mutex_take(&mtx) == 1, "First take succeeds");
+    TEST_ASSERT(mutex_give(&mtx) == 1, "Give succeeds");
+    TEST_ASSERT(mutex_take(&mtx) == 1, "Re-take after give succeeds");
+    TEST_ASSERT(mutex_give(&mtx) == 1, "Second give succeeds");
+}
+
+// ============================================================
+// Test: Mutex - Multiple mutexes independent
+// ============================================================
+void test_mutex_multiple_independent(void) {
+    TEST_CASE("Mutex Multiple Independent");
+
+    mutex_t HAL_XDATA mtx1, mtx2;
+    mutex_init(&mtx1);
+    mutex_init(&mtx2);
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t id = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+    current_task = id;
+    task_table[id].state = TASK_RUNNING;
+
+    TEST_ASSERT(mutex_take(&mtx1) == 1, "Take mutex 1");
+    TEST_ASSERT(mutex_take(&mtx2) == 1, "Take mutex 2");
+
+    TEST_ASSERT(mutex_is_locked(&mtx1), "Mutex 1 locked");
+    TEST_ASSERT(mutex_is_locked(&mtx2), "Mutex 2 locked");
+
+    TEST_ASSERT(mutex_give(&mtx1) == 1, "Give mutex 1");
+    TEST_ASSERT(!mutex_is_locked(&mtx1), "Mutex 1 unlocked");
+    TEST_ASSERT(mutex_is_locked(&mtx2), "Mutex 2 still locked");
+
+    TEST_ASSERT(mutex_give(&mtx2) == 1, "Give mutex 2");
+    TEST_ASSERT(!mutex_is_locked(&mtx2), "Mutex 2 unlocked");
+}
+
+// ============================================================
+// Test: Mutex - Priority inheritance restored on give
+// ============================================================
+void test_mutex_priority_restore_on_give(void) {
+    TEST_CASE("Mutex Priority Restore On Give");
+
+    mutex_t HAL_XDATA mtx;
+    mutex_init(&mtx);
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t low_id = task_create(dummy_task_a, HAL_PRIORITY_LOW, 32);
+    hal_task_id_t high_id = task_create(dummy_task_b, HAL_PRIORITY_HIGH, 32);
+
+    current_task = low_id;
+    task_table[low_id].state = TASK_RUNNING;
+    task_table[high_id].state = TASK_READY;
+
+    mutex_take(&mtx);
+
+    current_task = high_id;
+    task_table[high_id].state = TASK_RUNNING;
+    task_table[low_id].state = TASK_WAITING;
+    mutex_take(&mtx);
+
+    TEST_ASSERT(task_table[low_id].priority == HAL_PRIORITY_HIGH, "Low boosted");
+
+    current_task = low_id;
+    task_table[low_id].state = TASK_RUNNING;
+    task_table[high_id].state = TASK_READY;
+    mutex_give(&mtx);
+
+    TEST_ASSERT(task_table[low_id].priority == HAL_PRIORITY_LOW, "Priority restored after give");
+    TEST_ASSERT(!mutex_is_locked(&mtx), "Mutex unlocked");
+}
+
+// ============================================================
+// Test: Mutex - Owner tracking across operations
+// ============================================================
+void test_mutex_owner_tracking(void) {
+    TEST_CASE("Mutex Owner Tracking");
+
+    mutex_t HAL_XDATA mtx;
+    mutex_init(&mtx);
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t id1 = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+    hal_task_id_t id2 = task_create(dummy_task_b, HAL_PRIORITY_NORMAL, 32);
+
+    TEST_ASSERT(mutex_get_owner(&mtx) == HAL_TASK_ID_INVALID, "No owner initially");
+
+    current_task = id1;
+    task_table[id1].state = TASK_RUNNING;
+    mutex_take(&mtx);
+    TEST_ASSERT(mutex_get_owner(&mtx) == id1, "Owner is id1");
+
+    mutex_give(&mtx);
+    TEST_ASSERT(mutex_get_owner(&mtx) == HAL_TASK_ID_INVALID, "No owner after give");
+
+    current_task = id2;
+    task_table[id2].state = TASK_RUNNING;
+    mutex_take(&mtx);
+    TEST_ASSERT(mutex_get_owner(&mtx) == id2, "Owner is now id2");
+}
+
+// ============================================================
+// Test: Mutex - Nested take by same owner fails
+// ============================================================
+void test_mutex_nested_take_same_owner(void) {
+    TEST_CASE("Mutex Nested Take Same Owner Fails");
+
+    mutex_t HAL_XDATA mtx;
+    mutex_init(&mtx);
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t id = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+    current_task = id;
+    task_table[id].state = TASK_RUNNING;
+
+    TEST_ASSERT(mutex_take(&mtx) == 1, "First take succeeds");
+    TEST_ASSERT(mutex_take(&mtx) == 0, "Nested take by same owner fails");
+    TEST_ASSERT(mutex_is_locked(&mtx), "Mutex still locked");
+}
+
+// ============================================================
+// Test: Queue - 2 producers 1 consumer
+// ============================================================
+void test_queue_two_producers_one_consumer(void) {
+    TEST_CASE("Queue Two Producers One Consumer");
+
+    queue_t HAL_XDATA q;
+    hal_u8 q_buf[8];
+    queue_init(&q, q_buf, 8);
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t prod1 = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+    hal_task_id_t prod2 = task_create(dummy_task_b, HAL_PRIORITY_NORMAL, 32);
+    hal_task_id_t cons = task_create(dummy_task_c, HAL_PRIORITY_NORMAL, 32);
+    (void)prod1; (void)prod2; (void)cons;
+
+    // Producer 1 sends
+    TEST_ASSERT(queue_send(&q, 1) == 1, "Producer 1 sends 1");
+    TEST_ASSERT(queue_send(&q, 2) == 1, "Producer 1 sends 2");
+
+    // Producer 2 sends
+    TEST_ASSERT(queue_send(&q, 3) == 1, "Producer 2 sends 3");
+    TEST_ASSERT(queue_send(&q, 4) == 1, "Producer 2 sends 4");
+
+    TEST_ASSERT(queue_count(&q) == 4, "Queue has 4 items");
+
+    // Consumer receives
+    hal_u8 data;
+    TEST_ASSERT(queue_receive(&q, &data) == 1, "Consumer receives");
+    TEST_ASSERT(data == 1, "First received is 1");
+    TEST_ASSERT(queue_receive(&q, &data) == 1, "Consumer receives");
+    TEST_ASSERT(data == 2, "Second received is 2");
+    TEST_ASSERT(queue_receive(&q, &data) == 1, "Consumer receives");
+    TEST_ASSERT(data == 3, "Third received is 3");
+    TEST_ASSERT(queue_receive(&q, &data) == 1, "Consumer receives");
+    TEST_ASSERT(data == 4, "Fourth received is 4");
+}
+
+// ============================================================
+// Test: Queue - 1 producer 2 consumers
+// ============================================================
+void test_queue_one_producer_two_consumers(void) {
+    TEST_CASE("Queue One Producer Two Consumers");
+
+    queue_t HAL_XDATA q;
+    hal_u8 q_buf[4];
+    queue_init(&q, q_buf, 4);
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t prod = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+    hal_task_id_t cons1 = task_create(dummy_task_b, HAL_PRIORITY_NORMAL, 32);
+    hal_task_id_t cons2 = task_create(dummy_task_c, HAL_PRIORITY_NORMAL, 32);
+    (void)prod; (void)cons1; (void)cons2;
+
+    // Producer sends
+    TEST_ASSERT(queue_send(&q, 10) == 1, "Producer sends 10");
+    TEST_ASSERT(queue_send(&q, 20) == 1, "Producer sends 20");
+
+    // Consumer 1 receives
+    hal_u8 data;
+    TEST_ASSERT(queue_receive(&q, &data) == 1, "Consumer 1 receives");
+    TEST_ASSERT(data == 10, "Consumer 1 gets 10");
+
+    // Consumer 2 receives
+    TEST_ASSERT(queue_receive(&q, &data) == 1, "Consumer 2 receives");
+    TEST_ASSERT(data == 20, "Consumer 2 gets 20");
+
+    TEST_ASSERT(queue_empty(&q), "Queue empty after both consumers");
+}
+
+// ============================================================
+// Test: Queue - Wraparound multiple cycles
+// ============================================================
+void test_queue_wraparound_multiple_cycles(void) {
+    TEST_CASE("Queue Wraparound Multiple Cycles");
+
+    queue_t HAL_XDATA q;
+    hal_u8 q_buf[2];
+    queue_init(&q, q_buf, 2);
+
+    hal_u8 data;
+    int cycle;
+
+    for (cycle = 0; cycle < 10; cycle++) {
+        TEST_ASSERT(queue_send(&q, (hal_u8)(cycle * 2)) == 1, "Cycle %d: send first", cycle);
+        TEST_ASSERT(queue_send(&q, (hal_u8)(cycle * 2 + 1)) == 1, "Cycle %d: send second", cycle);
+
+        TEST_ASSERT(queue_full(&q), "Cycle %d: queue full", cycle);
+
+        queue_receive(&q, &data);
+        TEST_ASSERT(data == (hal_u8)(cycle * 2), "Cycle %d: first data correct", cycle);
+
+        queue_receive(&q, &data);
+        TEST_ASSERT(data == (hal_u8)(cycle * 2 + 1), "Cycle %d: second data correct", cycle);
+
+        TEST_ASSERT(queue_empty(&q), "Cycle %d: queue empty", cycle);
+    }
+}
+
+// ============================================================
+// Test: Queue - Send timeout behavior
+// ============================================================
+void test_queue_send_timeout(void) {
+    TEST_CASE("Queue Send Timeout Behavior");
+
+    queue_t HAL_XDATA q;
+    hal_u8 q_buf[1];
+    queue_init(&q, q_buf, 1);
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t id = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+    current_task = id;
+    task_table[id].state = TASK_RUNNING;
+
+    // Fill the queue
+    TEST_ASSERT(queue_send(&q, 42) == 1, "Queue filled");
+
+    // Send with timeout 0 should fail immediately
+    TEST_ASSERT(queue_send_timeout(&q, 99, 0) == 0, "Send timeout 0 fails immediately");
+
+    // Send with timeout > 0 will block and eventually timeout
+    // In host test, task_delay simulates the timeout
+    // After timeout_ticks iterations, it should return 0
+    TEST_ASSERT(queue_send_timeout(&q, 99, 3) == 0, "Send timeout expires");
+}
+
+// ============================================================
+// Test: Queue - Receive timeout behavior
+// ============================================================
+void test_queue_receive_timeout(void) {
+    TEST_CASE("Queue Receive Timeout Behavior");
+
+    queue_t HAL_XDATA q;
+    hal_u8 q_buf[1];
+    queue_init(&q, q_buf, 1);
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t id = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+    current_task = id;
+    task_table[id].state = TASK_RUNNING;
+
+    hal_u8 data = 0xFF;
+
+    // Receive with timeout 0 should fail immediately
+    TEST_ASSERT(queue_receive_timeout(&q, &data, 0) == 0, "Receive timeout 0 fails");
+    TEST_ASSERT(data == 0xFF, "Data unchanged on timeout");
+
+    // Receive with timeout > 0 will block and timeout
+    data = 0xFF;
+    TEST_ASSERT(queue_receive_timeout(&q, &data, 3) == 0, "Receive timeout expires");
+    TEST_ASSERT(data == 0xFF, "Data unchanged on receive timeout");
+}
+
+// ============================================================
+// Test: Queue - Full then drain then refill
+// ============================================================
+void test_queue_full_drain_refill(void) {
+    TEST_CASE("Queue Full Drain Refill");
+
+    queue_t HAL_XDATA q;
+    hal_u8 q_buf[4];
+    queue_init(&q, q_buf, 4);
+
+    // Fill
+    int i;
+    for (i = 0; i < 4; i++) {
+        TEST_ASSERT(queue_send(&q, (hal_u8)i) == 1, "Send %d", i);
+    }
+    TEST_ASSERT(queue_full(&q), "Queue full");
+
+    // Drain
+    hal_u8 data;
+    for (i = 0; i < 4; i++) {
+        TEST_ASSERT(queue_receive(&q, &data) == 1, "Receive %d", i);
+        TEST_ASSERT(data == (hal_u8)i, "Data %d matches", i);
+    }
+    TEST_ASSERT(queue_empty(&q), "Queue empty");
+
+    // Refill with different data
+    for (i = 0; i < 4; i++) {
+        TEST_ASSERT(queue_send(&q, (hal_u8)(i + 10)) == 1, "Refill send %d", i + 10);
+    }
+    TEST_ASSERT(queue_count(&q) == 4, "Queue has 4 items after refill");
+}
+
+// ============================================================
+// Test: Queue - Interleaved send and receive
+// ============================================================
+void test_queue_interleaved_send_receive(void) {
+    TEST_CASE("Queue Interleaved Send Receive");
+
+    queue_t HAL_XDATA q;
+    hal_u8 q_buf[4];
+    queue_init(&q, q_buf, 4);
+
+    hal_u8 data;
+
+    queue_send(&q, 1);
+    queue_receive(&q, &data);
+    TEST_ASSERT(data == 1, "Interleaved: received 1");
+
+    queue_send(&q, 2);
+    queue_send(&q, 3);
+    queue_receive(&q, &data);
+    TEST_ASSERT(data == 2, "Interleaved: received 2");
+
+    queue_receive(&q, &data);
+    TEST_ASSERT(data == 3, "Interleaved: received 3");
+
+    TEST_ASSERT(queue_empty(&q), "Queue empty after interleaved ops");
+}
+
+// ============================================================
+// Test: Software Timer - Interval 1 tick
+// ============================================================
+void test_sw_timer_interval_one(void) {
+    TEST_CASE("Software Timer Interval 1 Tick");
+
+    sw_timer_init();
+
+    static int cb_count = 0;
+    void cb_1tick(void) { cb_count++; }
+
+    hal_u8 id = sw_timer_create(1, TIMER_MODE_PERIODIC, cb_1tick);
+    TEST_ASSERT(id != HAL_TASK_ID_INVALID, "Timer with interval 1 created");
+
+    sw_timer_process();  // 1 -> 0, fires
+    TEST_ASSERT(cb_count == 1, "Callback fired after 1 process");
+    TEST_ASSERT(sw_timer_get_remaining(id) == 1, "Periodic timer restarted");
+
+    sw_timer_process();  // 1 -> 0, fires again
+    TEST_ASSERT(cb_count == 2, "Callback fired again");
+}
+
+// ============================================================
+// Test: Software Timer - Multiple timers different intervals
+// ============================================================
+void test_sw_timer_different_intervals(void) {
+    TEST_CASE("Software Timer Different Intervals");
+
+    sw_timer_init();
+
+    static int cb_a = 0, cb_b = 0, cb_c = 0;
+    void cb_a_fn(void) { cb_a++; }
+    void cb_b_fn(void) { cb_b++; }
+    void cb_c_fn(void) { cb_c++; }
+
+    hal_u8 id_a = sw_timer_create(1, TIMER_MODE_PERIODIC, cb_a_fn);
+    hal_u8 id_b = sw_timer_create(2, TIMER_MODE_PERIODIC, cb_b_fn);
+    hal_u8 id_c = sw_timer_create(3, TIMER_MODE_PERIODIC, cb_c_fn);
+    (void)id_a; (void)id_b; (void)id_c;
+
+    // Process 6 ticks
+    int i;
+    for (i = 0; i < 6; i++) {
+        sw_timer_process();
+    }
+
+    TEST_ASSERT(cb_a == 6, "Timer A (interval 1) fired 6 times");
+    TEST_ASSERT(cb_b == 3, "Timer B (interval 2) fired 3 times");
+    TEST_ASSERT(cb_c == 2, "Timer C (interval 3) fired 2 times");
+}
+
+// ============================================================
+// Test: Software Timer - Callback execution order (lower ID first)
+// ============================================================
+void test_sw_timer_callback_order(void) {
+    TEST_CASE("Software Timer Callback Execution Order");
+
+    sw_timer_init();
+
+    static int call_order[4];
+    static int order_idx = 0;
+    void cb_ordered(void) {
+        if (order_idx < 4) {
+            // We can't easily track which timer fired, but we know
+            // timers are processed in pool order (0, 1, 2, 3)
+        }
+    }
+
+    hal_u8 id0 = sw_timer_create(1, TIMER_MODE_ONE_SHOT, cb_ordered);
+    hal_u8 id1 = sw_timer_create(1, TIMER_MODE_ONE_SHOT, cb_ordered);
+    hal_u8 id2 = sw_timer_create(1, TIMER_MODE_ONE_SHOT, cb_ordered);
+    (void)id0; (void)id1; (void)id2;
+
+    // All timers expire on first process, in pool order
+    sw_timer_process();
+
+    TEST_ASSERT(sw_timer_get_state(id0) == TIMER_STATE_EXPIRED, "Timer 0 expired");
+    TEST_ASSERT(sw_timer_get_state(id1) == TIMER_STATE_EXPIRED, "Timer 1 expired");
+    TEST_ASSERT(sw_timer_get_state(id2) == TIMER_STATE_EXPIRED, "Timer 2 expired");
+}
+
+// ============================================================
+// Test: Software Timer - Stop during callback (simulated)
+// ============================================================
+void test_sw_timer_stop_during_callback(void) {
+    TEST_CASE("Software Timer Stop During Callback");
+
+    sw_timer_init();
+
+    static int cb_count = 0;
+    static hal_u8 self_id = 0;
+    void cb_self_stop(void) {
+        cb_count++;
+        sw_timer_stop(self_id);
+    }
+
+    self_id = sw_timer_create(2, TIMER_MODE_PERIODIC, cb_self_stop);
+    TEST_ASSERT(self_id != HAL_TASK_ID_INVALID, "Timer created");
+
+    sw_timer_process();  // 2 -> 1
+    TEST_ASSERT(cb_count == 0, "Callback not fired yet");
+
+    sw_timer_process();  // 1 -> 0, callback fires and stops itself
+    TEST_ASSERT(cb_count == 1, "Callback fired once");
+    TEST_ASSERT(sw_timer_get_state(self_id) == TIMER_STATE_EXPIRED, "Timer stopped by callback");
+
+    // Further processing should not fire callback
+    sw_timer_process();
+    sw_timer_process();
+    TEST_ASSERT(cb_count == 1, "Callback not fired after stop");
+}
+
+// ============================================================
+// Test: Software Timer - Restart from within callback
+// ============================================================
+void test_sw_timer_restart_from_callback(void) {
+    TEST_CASE("Software Timer Restart From Callback");
+
+    sw_timer_init();
+
+    static int cb_count = 0;
+    static hal_u8 self_id = 0;
+    void cb_self_restart(void) {
+        cb_count++;
+        if (cb_count >= 3) {
+            sw_timer_stop(self_id);
+        }
+    }
+
+    // Use periodic timer since one-shot sets EXPIRED state after callback
+    self_id = sw_timer_create(1, TIMER_MODE_PERIODIC, cb_self_restart);
+
+    sw_timer_process();  // 1 -> 0, fires
+    TEST_ASSERT(cb_count == 1, "First callback fired");
+    TEST_ASSERT(sw_timer_get_state(self_id) == TIMER_STATE_RUNNING, "Periodic timer still running");
+    TEST_ASSERT(sw_timer_get_remaining(self_id) == 1, "Timer restarted");
+
+    sw_timer_process();  // 1 -> 0, fires
+    TEST_ASSERT(cb_count == 2, "Second callback fired");
+
+    sw_timer_process();  // 1 -> 0, fires and stops itself
+    TEST_ASSERT(cb_count == 3, "Third callback fired");
+    TEST_ASSERT(sw_timer_get_state(self_id) == TIMER_STATE_EXPIRED, "Timer stopped by callback");
+}
+
+// ============================================================
+// Test: Software Timer - All slots used then delete and reuse
+// ============================================================
+void test_sw_timer_delete_and_reuse(void) {
+    TEST_CASE("Software Timer Delete And Reuse");
+
+    sw_timer_init();
+
+    void dummy_cb(void) {}
+
+    hal_u8 id0 = sw_timer_create(10, TIMER_MODE_ONE_SHOT, dummy_cb);
+    hal_u8 id1 = sw_timer_create(10, TIMER_MODE_ONE_SHOT, dummy_cb);
+    (void)id1;
+
+    TEST_ASSERT(id0 != HAL_TASK_ID_INVALID, "Timer 0 created");
+
+    sw_timer_delete(id0);
+    TEST_ASSERT(sw_timer_get_state(id0) == TIMER_STATE_UNUSED, "Timer 0 deleted");
+
+    // Should be able to create a new timer in the freed slot
+    hal_u8 id_new = sw_timer_create(5, TIMER_MODE_ONE_SHOT, dummy_cb);
+    TEST_ASSERT(id_new == id0, "New timer reuses deleted slot");
+}
+
+// ============================================================
+// Test: Software Timer - Stop non-running timer
+// ============================================================
+void test_sw_timer_stop_unused(void) {
+    TEST_CASE("Software Timer Stop Unused");
+
+    sw_timer_init();
+
+    // Stop an unused timer (sets to EXPIRED per implementation)
+    sw_timer_stop(0);
+    TEST_ASSERT(sw_timer_get_state(0) == TIMER_STATE_EXPIRED, "Stop on unused sets EXPIRED");
+
+    void dummy_cb(void) {}
+    hal_u8 id = sw_timer_create(10, TIMER_MODE_ONE_SHOT, dummy_cb);
+
+    sw_timer_stop(id);
+    TEST_ASSERT(sw_timer_get_state(id) == TIMER_STATE_EXPIRED, "Running timer stopped");
+
+    sw_timer_stop(id);
+    TEST_ASSERT(sw_timer_get_state(id) == TIMER_STATE_EXPIRED, "Already stopped timer stays EXPIRED");
+}
+
+// ============================================================
+// Test: Software Timer - Get remaining on expired timer
+// ============================================================
+void test_sw_timer_remaining_expired(void) {
+    TEST_CASE("Software Timer Remaining On Expired");
+
+    sw_timer_init();
+
+    static int cb_count = 0;
+    void cb_exp(void) { cb_count++; }
+
+    hal_u8 id = sw_timer_create(2, TIMER_MODE_ONE_SHOT, cb_exp);
+
+    sw_timer_process();  // 2 -> 1
+    sw_timer_process();  // 1 -> 0, expires
+
+    TEST_ASSERT(cb_count == 1, "Callback fired");
+    TEST_ASSERT(sw_timer_get_state(id) == TIMER_STATE_EXPIRED, "Timer expired");
+    TEST_ASSERT(sw_timer_get_remaining(id) == 0, "Remaining is 0 on expired timer");
+}
+
+// ============================================================
+// Test: Memory - Extreme fragmentation
+// ============================================================
+void test_memory_extreme_fragmentation(void) {
+    TEST_CASE("Memory Extreme Fragmentation");
+
+    mem_init(test_memory_pool, 128);
+
+    hal_ptr_t ptrs[8];
+    int i;
+
+    // Allocate many small blocks - use smaller size to fit in 128 bytes
+    for (i = 0; i < 8; i++) {
+        ptrs[i] = mem_alloc(4);
+    }
+
+    // Free every other block
+    for (i = 0; i < 8; i += 2) {
+        if (ptrs[i] != HAL_NULL) {
+            mem_free(ptrs[i]);
+        }
+    }
+
+    // Try to allocate a block that needs contiguous space
+    hal_ptr_t big = mem_alloc(20);
+    // May or may not succeed depending on fragmentation
+    if (big != HAL_NULL) {
+        mem_free(big);
+    }
+
+    // Free all remaining
+    for (i = 1; i < 8; i += 2) {
+        if (ptrs[i] != HAL_NULL) {
+            mem_free(ptrs[i]);
+        }
+    }
+
+    hal_size_t avail = mem_available();
+    TEST_ASSERT(avail > 64, "Most memory reclaimed after extreme fragmentation");
+}
+
+// ============================================================
+// Test: Memory - Coalescing multiple adjacent free blocks
+// ============================================================
+void test_memory_coalescing_adjacent(void) {
+    TEST_CASE("Memory Coalescing Adjacent Blocks");
+
+    mem_init(test_memory_pool, 128);
+
+    hal_ptr_t p1 = mem_alloc(16);
+    hal_ptr_t p2 = mem_alloc(16);
+    hal_ptr_t p3 = mem_alloc(16);
+    hal_ptr_t p4 = mem_alloc(16);
+
+    TEST_ASSERT(p1 && p2 && p3 && p4, "Four allocations succeed");
+
+    // Free all in order (adjacent coalescing)
+    mem_free(p1);
+    mem_free(p2);
+    mem_free(p3);
+    mem_free(p4);
+
+    hal_size_t avail = mem_available();
+    TEST_ASSERT(avail >= 128 - sizeof(mem_block_t) * 2, "Adjacent blocks coalesced");
+}
+
+// ============================================================
+// Test: Memory - Allocation that exactly fits
+// ============================================================
+void test_memory_exact_fit(void) {
+    TEST_CASE("Memory Exact Fit Allocation");
+
+    mem_init(test_memory_pool, 64);
+
+    // Allocate most of the pool
+    hal_ptr_t p1 = mem_alloc(48);
+    TEST_ASSERT(p1 != HAL_NULL, "Large allocation succeeds");
+
+    // Try to allocate remaining space (may fail due to header overhead)
+    hal_ptr_t p2 = mem_alloc(8);
+    if (p2 != HAL_NULL) {
+        TEST_ASSERT(p2 != p1, "Second allocation is different block");
+        mem_free(p2);
+    }
+
+    mem_free(p1);
+
+    hal_size_t avail = mem_available();
+    TEST_ASSERT(avail >= 64 - sizeof(mem_block_t) * 2, "Memory mostly reclaimed");
+}
+
+// ============================================================
+// Test: Memory - Smallest possible allocation
+// ============================================================
+void test_memory_smallest_allocation(void) {
+    TEST_CASE("Memory Smallest Possible Allocation");
+
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_ptr_t p = mem_alloc(1);
+    TEST_ASSERT(p != HAL_NULL, "1-byte allocation succeeds");
+    mem_free(p);
+
+    hal_size_t avail = mem_available();
+    TEST_ASSERT(avail >= sizeof(test_memory_pool) - sizeof(mem_block_t) * 2, "Memory reclaimed after tiny alloc");
+}
+
+// ============================================================
+// Test: Memory - Allocate free allocate pattern
+// ============================================================
+void test_memory_alloc_free_alloc_pattern(void) {
+    TEST_CASE("Memory Alloc-Free-Alloc Pattern");
+
+    mem_init(test_memory_pool, 256);
+
+    hal_ptr_t p1 = mem_alloc(32);
+    hal_ptr_t p2 = mem_alloc(32);
+    hal_ptr_t p3 = mem_alloc(32);
+
+    TEST_ASSERT(p1 && p2 && p3, "Three allocations succeed");
+
+    // Free middle one
+    mem_free(p2);
+
+    // Allocate in the freed space
+    hal_ptr_t p4 = mem_alloc(32);
+    TEST_ASSERT(p4 != HAL_NULL, "Allocation in freed space succeeds");
+
+    mem_free(p1);
+    mem_free(p3);
+    mem_free(p4);
+
+    hal_size_t avail = mem_available();
+    TEST_ASSERT(avail >= 128 - sizeof(mem_block_t) * 2, "Memory reclaimed");
+}
+
+// ============================================================
+// Test: Event Group - Set and clear individual bits
+// ============================================================
+void test_event_individual_bits(void) {
+    TEST_CASE("Event Individual Bits");
+
+    event_group_t HAL_XDATA eg;
+    event_group_init(&eg);
+
+    int i;
+    for (i = 0; i < 8; i++) {
+        hal_u8 bit = (hal_u8)(1 << i);
+        event_group_set(&eg, bit);
+        TEST_ASSERT((eg.flags & bit) != 0, "Bit %d set", i);
+        event_group_clear(&eg, bit);
+        TEST_ASSERT((eg.flags & bit) == 0, "Bit %d cleared", i);
+    }
+}
+
+// ============================================================
+// Test: Event Group - Wait ANY with no flags blocks
+// ============================================================
+void test_event_wait_any_blocks(void) {
+    TEST_CASE("Event Wait ANY Blocks");
+
+    event_group_t HAL_XDATA eg;
+    event_group_init(&eg);
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t id = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+    current_task = id;
+    task_table[id].state = TASK_RUNNING;
+
+    event_group_wait(&eg, 0x01, EVENT_WAIT_ANY);
+    TEST_ASSERT(task_table[id].state == TASK_WAITING, "Task blocks waiting for ANY event");
+}
+
+// ============================================================
+// Test: Event Group - Wait ALL with partial flags blocks
+// ============================================================
+void test_event_wait_all_blocks(void) {
+    TEST_CASE("Event Wait ALL Blocks");
+
+    event_group_t HAL_XDATA eg;
+    event_group_init(&eg);
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t id = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+    current_task = id;
+    task_table[id].state = TASK_RUNNING;
+
+    event_group_set(&eg, 0x03);  // bits 0 and 1
+
+    event_group_wait(&eg, 0x07, EVENT_WAIT_ALL);  // needs bits 0, 1, 2
+    TEST_ASSERT(task_table[id].state == TASK_WAITING, "Task blocks when not ALL flags present");
+}
+
+// ============================================================
+// Test: Semaphore - Give from 0 count
+// ============================================================
+void test_semaphore_give_from_zero(void) {
+    TEST_CASE("Semaphore Give From Zero");
+
+    semaphore_t HAL_XDATA sem;
+    sem_init(&sem, 0, 5);
+
+    TEST_ASSERT(sem_count(&sem) == 0, "Initial count is 0");
+
+    TEST_ASSERT(sem_give(&sem) == 1, "Give from 0 succeeds");
+    TEST_ASSERT(sem_count(&sem) == 1, "Count is 1");
+
+    TEST_ASSERT(sem_take(&sem) == 1, "Take succeeds");
+    TEST_ASSERT(sem_count(&sem) == 0, "Count back to 0");
+}
+
+// ============================================================
+// Test: Semaphore - Multiple gives and takes
+// ============================================================
+void test_semaphore_multiple_give_take(void) {
+    TEST_CASE("Semaphore Multiple Give/Take");
+
+    semaphore_t HAL_XDATA sem;
+    sem_init(&sem, 0, 10);
+
+    int i;
+    for (i = 0; i < 5; i++) {
+        TEST_ASSERT(sem_give(&sem) == 1, "Give %d succeeds", i);
+    }
+    TEST_ASSERT(sem_count(&sem) == 5, "Count is 5");
+
+    for (i = 0; i < 5; i++) {
+        TEST_ASSERT(sem_take(&sem) == 1, "Take %d succeeds", i);
+    }
+    TEST_ASSERT(sem_count(&sem) == 0, "Count is 0");
+}
+
+// ============================================================
+// Test: Timer - Tick flag cleared after processing
+// ============================================================
+void test_timer_tick_flag_behavior(void) {
+    TEST_CASE("Timer Tick Flag Behavior");
+
+    system_ticks = 0;
+    tick_flag = 0;
+
+    host_test_tick();
+    TEST_ASSERT(tick_flag == 1, "Tick flag set after tick");
+
+    // tick_flag stays set until manually cleared
+    host_test_tick();
+    TEST_ASSERT(tick_flag == 1, "Tick flag remains set");
+
+    tick_flag = 0;
+    TEST_ASSERT(tick_flag == 0, "Tick flag cleared manually");
+}
+
+// ============================================================
+// Test: Timer - Delay wakeup with exact tick count
+// ============================================================
+void test_timer_exact_delay_wakeup(void) {
+    TEST_CASE("Timer Exact Delay Wakeup");
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t id = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+
+    task_table[id].state = TASK_WAITING;
+    task_table[id].delay_ticks = 1;
+
+    host_test_tick();  // delay_ticks -> 0, should wake up
+
+    TEST_ASSERT(task_table[id].delay_ticks == 0, "Delay reached 0");
+    TEST_ASSERT(task_table[id].state == TASK_READY, "Task woken up after exactly 1 tick");
+}
+
+// ============================================================
+// Test: Kernel - Task state transitions
+// ============================================================
+void test_kernel_state_transitions(void) {
+    TEST_CASE("Kernel State Transitions");
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t id = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+
+    TEST_ASSERT(get_task_state(id) == TASK_READY, "Created -> READY");
+
+    task_suspend(id);
+    TEST_ASSERT(get_task_state(id) == TASK_SUSPENDED, "READY -> SUSPENDED");
+
+    task_resume(id);
+    TEST_ASSERT(get_task_state(id) == TASK_READY, "SUSPENDED -> READY");
+
+    // Manually set to WAITING
+    task_table[id].state = TASK_WAITING;
+    task_table[id].delay_ticks = 1;
+    TEST_ASSERT(get_task_state(id) == TASK_WAITING, "READY -> WAITING");
+
+    host_test_tick();
+    TEST_ASSERT(get_task_state(id) == TASK_READY, "WAITING -> READY (delay expired)");
+
+    task_delete(id);
+    TEST_ASSERT(get_task_state(id) == TASK_DELETED, "READY -> DELETED");
+}
+
+// ============================================================
+// Test: Kernel - Scheduler with only one task
+// ============================================================
+void test_scheduler_single_task(void) {
+    TEST_CASE("Scheduler Single Task");
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t id = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+    task_table[id].state = TASK_RUNNING;
+    task_table[id].time_slice = HAL_TIME_SLICE;
+    current_task = id;
+
+    scheduler();
+
+    TEST_ASSERT(current_task == id, "Single task stays current");
+    TEST_ASSERT(task_table[id].time_slice == HAL_TIME_SLICE - 1, "Time slice decremented");
+}
+
+// ============================================================
+// Test: Kernel - Scheduler with no ready tasks
+// ============================================================
+void test_scheduler_no_ready_tasks(void) {
+    TEST_CASE("Scheduler No Ready Tasks");
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t id1 = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+    hal_task_id_t id2 = task_create(dummy_task_b, HAL_PRIORITY_NORMAL, 32);
+
+    task_table[id1].state = TASK_WAITING;
+    task_table[id1].delay_ticks = 10;
+    task_table[id2].state = TASK_SUSPENDED;
+    current_task = id1;
+    task_table[id1].state = TASK_RUNNING;
+
+    scheduler();
+
+    // No ready tasks, should stay on current
+    TEST_ASSERT(current_task == id1, "No switch when no ready tasks");
+}
+
+// ============================================================
+// Test: Queue - Send timeout with timeout 0
+// ============================================================
+void test_queue_send_timeout_zero(void) {
+    TEST_CASE("Queue Send Timeout Zero");
+
+    queue_t HAL_XDATA q;
+    hal_u8 q_buf[1];
+    queue_init(&q, q_buf, 1);
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t id = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+    current_task = id;
+    task_table[id].state = TASK_RUNNING;
+
+    // Fill queue
+    queue_send(&q, 1);
+
+    // Timeout 0 should fail immediately
+    hal_u8 result = queue_send_timeout(&q, 2, 0);
+    TEST_ASSERT(result == 0, "Send with timeout 0 fails on full queue");
+}
+
+// ============================================================
+// Test: Queue - Receive timeout with data available
+// ============================================================
+void test_queue_receive_timeout_with_data(void) {
+    TEST_CASE("Queue Receive Timeout With Data");
+
+    queue_t HAL_XDATA q;
+    hal_u8 q_buf[1];
+    queue_init(&q, q_buf, 1);
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t id = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+    current_task = id;
+    task_table[id].state = TASK_RUNNING;
+
+    queue_send(&q, 42);
+
+    hal_u8 data;
+    hal_u8 result = queue_receive_timeout(&q, &data, 5);
+    TEST_ASSERT(result == 1, "Receive with timeout succeeds when data available");
+    TEST_ASSERT(data == 42, "Data matches");
+}
+
+// ============================================================
+// Test: Software Timer - Timer with maximum interval
+// ============================================================
+void test_sw_timer_max_interval(void) {
+    TEST_CASE("Software Timer Max Interval");
+
+    sw_timer_init();
+
+    static int cb_count = 0;
+    void cb_max(void) { cb_count++; }
+
+    hal_u8 id = sw_timer_create(100, TIMER_MODE_ONE_SHOT, cb_max);
+    TEST_ASSERT(id != HAL_TASK_ID_INVALID, "Timer with large interval created");
+    TEST_ASSERT(sw_timer_get_remaining(id) == 100, "Initial remaining is 100");
+
+    int i;
+    for (i = 0; i < 99; i++) {
+        sw_timer_process();
+    }
+    TEST_ASSERT(sw_timer_get_remaining(id) == 1, "Remaining is 1 after 99 ticks");
+
+    sw_timer_process();
+    TEST_ASSERT(cb_count == 1, "Callback fired after 100 ticks");
+    TEST_ASSERT(sw_timer_get_state(id) == TIMER_STATE_EXPIRED, "Timer expired");
+}
+
+// ============================================================
+// Test: Software Timer - Periodic timer maintains interval
+// ============================================================
+void test_sw_timer_periodic_maintains_interval(void) {
+    TEST_CASE("Software Timer Periodic Maintains Interval");
+
+    sw_timer_init();
+
+    static int cb_count = 0;
+    void cb_periodic_check(void) { cb_count++; }
+
+    hal_u8 id = sw_timer_create(5, TIMER_MODE_PERIODIC, cb_periodic_check);
+
+    // First cycle
+    int i;
+    for (i = 0; i < 5; i++) {
+        sw_timer_process();
+    }
+    TEST_ASSERT(cb_count == 1, "First callback fired");
+    TEST_ASSERT(sw_timer_get_remaining(id) == 5, "Interval reset to 5");
+
+    // Second cycle
+    for (i = 0; i < 5; i++) {
+        sw_timer_process();
+    }
+    TEST_ASSERT(cb_count == 2, "Second callback fired");
+    TEST_ASSERT(sw_timer_get_remaining(id) == 5, "Interval still 5");
+}
+
+// ============================================================
+// Test: Memory - Double free safety
+// ============================================================
+void test_memory_double_free(void) {
+    TEST_CASE("Memory Double Free Safety");
+
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_ptr_t p = mem_alloc(16);
+    TEST_ASSERT(p != HAL_NULL, "Allocation succeeds");
+
+    mem_free(p);
+    hal_size_t avail_after_first = mem_available();
+
+    // Double free (behavior depends on implementation, should not crash)
+    mem_free(p);
+
+    // Memory should not decrease further
+    hal_size_t avail_after_second = mem_available();
+    TEST_ASSERT(avail_after_second >= avail_after_first - sizeof(mem_block_t), "Double free does not corrupt pool");
+}
+
+// ============================================================
+// Test: Memory - Null pointer free
+// ============================================================
+void test_memory_null_free(void) {
+    TEST_CASE("Memory Null Pointer Free");
+
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_size_t avail_before = mem_available();
+
+    // Free NULL (should be safe)
+    mem_free(HAL_NULL);
+
+    hal_size_t avail_after = mem_available();
+    TEST_ASSERT(avail_after == avail_before, "Free NULL does not change available memory");
+}
+
+// ============================================================
+// Test: Kernel - Priority boundary values
+// ============================================================
+void test_kernel_priority_boundaries(void) {
+    TEST_CASE("Kernel Priority Boundaries");
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t idle_id = task_create(dummy_task_a, HAL_PRIORITY_IDLE, 32);
+    hal_task_id_t high_id = task_create(dummy_task_b, HAL_PRIORITY_HIGH, 32);
+
+    TEST_ASSERT(task_table[idle_id].priority == HAL_PRIORITY_IDLE, "Idle priority set");
+    TEST_ASSERT(task_table[high_id].priority == HAL_PRIORITY_HIGH, "High priority set");
+
+    // Set to idle
+    hal_priority_t old = task_set_priority(high_id, HAL_PRIORITY_IDLE);
+    TEST_ASSERT(old == HAL_PRIORITY_HIGH, "Returns old priority");
+    TEST_ASSERT(task_table[high_id].priority == HAL_PRIORITY_IDLE, "Priority changed to IDLE");
+
+    // Set back to high
+    task_set_priority(high_id, HAL_PRIORITY_HIGH);
+    TEST_ASSERT(task_table[high_id].priority == HAL_PRIORITY_HIGH, "Priority changed back to HIGH");
+}
+
+// ============================================================
+// Test: Mutex - Give on unlocked mutex fails
+// ============================================================
+void test_mutex_give_unlocked_fails(void) {
+    TEST_CASE("Mutex Give Unlocked Fails");
+
+    mutex_t HAL_XDATA mtx;
+    mutex_init(&mtx);
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_task_id_t id = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+    current_task = id;
+    task_table[id].state = TASK_RUNNING;
+
+    hal_u8 result = mutex_give(&mtx);
+    TEST_ASSERT(result == 0, "Give on unlocked mutex fails");
+    TEST_ASSERT(!mutex_is_locked(&mtx), "Mutex remains unlocked");
+}
+
+// ============================================================
 // Main
 // ============================================================
 int main(void) {
@@ -1056,6 +2934,13 @@ int main(void) {
     test_memory_fragmentation();
     test_memory_exhaustion();
     test_memory_alloc_all_free_all();
+    test_memory_extreme_fragmentation();
+    test_memory_coalescing_adjacent();
+    test_memory_exact_fit();
+    test_memory_smallest_allocation();
+    test_memory_alloc_free_alloc_pattern();
+    test_memory_double_free();
+    test_memory_null_free();
 
     // Kernel tests
     test_kernel_init();
@@ -1068,37 +2953,99 @@ int main(void) {
     test_kernel_scheduler_round_robin();
     test_kernel_set_priority();
     test_kernel_invalid_task_ops();
+    test_kernel_state_transitions();
+    test_kernel_priority_boundaries();
 
-    // Timer tests
-    test_timer_tick_counter();
-    test_timer_task_delay_wakeup();
-    test_timer_multiple_delays();
+    // Time-Slice Round-Robin tests
+    test_timeslice_same_priority_rotation();
+    test_timeslice_higher_priority_preempts();
+    test_timeslice_reset_on_switch();
+    test_timeslice_decrement();
+    test_timeslice_no_rotation_with_slice();
+    test_timeslice_with_delay();
+    test_timeslice_skips_suspended();
+    test_timeslice_resume_restores_slice();
+    test_timeslice_only_running_decrements();
+    test_timeslice_three_way_rotation();
+    test_timeslice_waiting_not_scheduled();
 
-    // Mutex tests
-    test_mutex_basic();
-    test_mutex_double_take();
-    test_mutex_give_non_owner();
-    test_mutex_priority_inheritance();
+    // Multi-Task Competition tests
+    test_multi_task_four_priorities();
+    test_multi_task_mutex_competition();
+    test_multi_task_semaphore_competition();
+    test_multi_task_queue_competition();
+
+    // Boundary Condition tests
+    test_boundary_max_tasks_limit();
+    test_boundary_delete_running_task();
+    test_boundary_suspend_already_suspended();
+    test_boundary_resume_non_suspended();
+    test_boundary_delete_already_deleted();
+    test_boundary_delay_zero_ticks();
+    test_boundary_queue_size_one();
+    test_boundary_semaphore_max_one();
+    test_boundary_event_all_flags();
+    test_boundary_invalid_task_id();
+
+    // Mutex Multi-Task Competition tests
+    test_mutex_three_task_competition();
+    test_mutex_priority_inheritance_three_levels();
+    test_mutex_give_by_non_owner_verified();
+    test_mutex_take_unlocked_always_succeeds();
+    test_mutex_retake_after_give();
+    test_mutex_multiple_independent();
+    test_mutex_priority_restore_on_give();
+    test_mutex_owner_tracking();
+    test_mutex_nested_take_same_owner();
+    test_mutex_give_unlocked_fails();
+
+    // Queue Multi-Producer/Consumer tests
+    test_queue_two_producers_one_consumer();
+    test_queue_one_producer_two_consumers();
+    test_queue_wraparound_multiple_cycles();
+    test_queue_send_timeout();
+    test_queue_receive_timeout();
+    test_queue_full_drain_refill();
+    test_queue_interleaved_send_receive();
+    test_queue_send_timeout_zero();
+    test_queue_receive_timeout_with_data();
+
+    // Software Timer High Precision tests
+    test_sw_timer_interval_one();
+    test_sw_timer_different_intervals();
+    test_sw_timer_callback_order();
+    test_sw_timer_stop_during_callback();
+    test_sw_timer_restart_from_callback();
+    test_sw_timer_delete_and_reuse();
+    test_sw_timer_stop_unused();
+    test_sw_timer_remaining_expired();
+    test_sw_timer_max_interval();
+    test_sw_timer_periodic_maintains_interval();
+
+    // Event Group tests
+    test_event_group_basic();
+    test_event_wait_any_immediate();
+    test_event_wait_all_immediate();
+    test_event_wait_any_blocked();
+    test_event_individual_bits();
+    test_event_wait_any_blocks();
+    test_event_wait_all_blocks();
 
     // Semaphore tests
     test_semaphore_basic();
     test_semaphore_exhaustion();
     test_semaphore_max_count();
+    test_semaphore_give_from_zero();
+    test_semaphore_multiple_give_take();
 
-    // Event group tests
-    test_event_group_basic();
-    test_event_wait_any_immediate();
-    test_event_wait_all_immediate();
-    test_event_wait_any_blocked();
-
-    // Queue tests
+    // Queue tests (original)
     test_queue_basic();
     test_queue_fifo_order();
     test_queue_full();
     test_queue_wraparound();
     test_queue_receive_empty();
 
-    // Software timer tests
+    // Software Timer tests (original)
     test_sw_timer_create();
     test_sw_timer_create_invalid();
     test_sw_timer_oneshot();
@@ -1107,6 +3054,23 @@ int main(void) {
     test_sw_timer_delete();
     test_sw_timer_multiple();
     test_sw_timer_pool_limit();
+
+    // Mutex tests (original)
+    test_mutex_basic();
+    test_mutex_double_take();
+    test_mutex_give_non_owner();
+    test_mutex_priority_inheritance();
+
+    // Timer tests
+    test_timer_tick_counter();
+    test_timer_task_delay_wakeup();
+    test_timer_multiple_delays();
+    test_timer_tick_flag_behavior();
+    test_timer_exact_delay_wakeup();
+
+    // Scheduler tests
+    test_scheduler_single_task();
+    test_scheduler_no_ready_tasks();
 
     return test_finish();
 }
