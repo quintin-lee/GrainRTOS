@@ -11,6 +11,8 @@
 - [消息队列](#消息队列)
 - [事件标志组](#事件标志组)
 - [信号量](#信号量)
+- [互斥量](#互斥量)
+- [软件定时器](#软件定时器)
 - [工具函数](#工具函数)
 - [常量定义](#常量定义)
 
@@ -135,7 +137,11 @@ void start_rtos(void);
 
 ## 上下文切换
 
-上下文切换函数位于 HAL 层 (`src/hal/context_sdcc_8051.c`)，由内核和定时器中断自动调用，通常不需要应用层直接调用。
+上下文切换函数位于 HAL 层，由内核和定时器中断自动调用，通常不需要应用层直接调用。
+
+**实现文件:**
+- 8051: `src/hal/context_sdcc_8051.c`
+- STM32: `src/hal/context_stm32.c`
 
 ### hal_context_save
 
@@ -213,6 +219,8 @@ extern volatile hal_tick_count_t system_ticks;
 
 ## 内存管理
 
+内存管理使用环形缓冲区分配器 (First-Fit)，支持任意顺序释放和自动合并相邻空闲块。
+
 ### mem_init
 
 ```c
@@ -222,7 +230,7 @@ void mem_init(
 );
 ```
 
-初始化内存池。
+初始化内存池，创建初始空闲块。
 
 ### mem_alloc
 
@@ -230,7 +238,7 @@ void mem_init(
 hal_ptr_t mem_alloc(hal_size_t size);
 ```
 
-从内存池分配内存 (bump allocator)。
+从内存池分配内存。使用 First-Fit 算法查找第一个足够大的空闲块，必要时分割块。
 
 **返回值:** 分配地址，失败返回 HAL_NULL
 
@@ -240,7 +248,41 @@ hal_ptr_t mem_alloc(hal_size_t size);
 void mem_free(hal_ptr_t ptr);
 ```
 
-释放内存。仅支持 LIFO 模式 (释放最后分配的块)。
+释放内存。支持任意顺序释放，自动合并相邻空闲块以减少碎片。
+
+### mem_available
+
+```c
+hal_size_t mem_available(void);
+```
+
+获取当前可用内存总量 (所有空闲块大小之和)。
+
+**返回值:** 可用字节数
+
+### mem_init_stack_canary
+
+```c
+void mem_init_stack_canary(
+    hal_u8 HAL_XDATA * stack,
+    hal_size_t stack_size
+);
+```
+
+在任务栈中填充 canary 值 (0xA5)。需启用 `HAL_USE_STACK_CANARY`。
+
+### mem_check_stack_canary
+
+```c
+hal_u8 mem_check_stack_canary(
+    hal_u8 HAL_XDATA * stack,
+    hal_size_t stack_size
+);
+```
+
+检查任务栈 canary 是否完整，检测栈溢出。
+
+**返回值:** 1=栈正常，0=检测到溢出
 
 ---
 
@@ -440,6 +482,167 @@ hal_u8 sem_count(semaphore_t HAL_XDATA * sem);
 ```
 
 获取当前信号量计数值。
+
+---
+
+## 互斥量
+
+互斥量 (Mutex) 提供带优先级继承的互斥锁，防止优先级反转问题。
+
+**需要启用:** `#define HAL_USE_MUTEX 1` (在 `hal_config.h` 中)
+
+### mutex_init
+
+```c
+void mutex_init(mutex_t HAL_XDATA * mtx);
+```
+
+初始化互斥量为未锁定状态。
+
+| 参数 | 说明 |
+|------|------|
+| mtx | 互斥量指针 |
+
+### mutex_take
+
+```c
+hal_u8 mutex_take(mutex_t HAL_XDATA * mtx);
+```
+
+尝试获取互斥量 (非阻塞)。如果互斥量已被其他任务持有，会触发优先级继承——临时提升持有者任务的优先级到当前任务的级别。
+
+**返回值:** 1=成功，0=已被其他任务持有
+
+### mutex_take_timeout
+
+```c
+hal_u8 mutex_take_timeout(
+    mutex_t HAL_XDATA * mtx,
+    hal_tick_t timeout_ticks
+);
+```
+
+尝试获取互斥量，超时则放弃。内部通过轮询方式实现，每次失败后延时 1 tick。
+
+**返回值:** WAIT_OK (成功) 或 WAIT_TIMEOUT (超时)
+
+### mutex_give
+
+```c
+hal_u8 mutex_give(mutex_t HAL_XDATA * mtx);
+```
+
+释放互斥量。仅持有者任务可以释放。释放后恢复持有者任务的原始优先级。
+
+**返回值:** 1=成功，0=当前任务不是持有者
+
+### mutex_is_locked
+
+```c
+hal_u8 mutex_is_locked(mutex_t HAL_XDATA * mtx);
+```
+
+查询互斥量是否被锁定。
+
+**返回值:** 1=已锁定，0=未锁定
+
+### mutex_get_owner
+
+```c
+hal_task_id_t mutex_get_owner(mutex_t HAL_XDATA * mtx);
+```
+
+获取当前持有互斥量的任务 ID。
+
+**返回值:** 任务 ID，未锁定时返回 HAL_TASK_ID_INVALID
+
+---
+
+## 软件定时器
+
+软件定时器基于系统节拍运行，支持单次和周期模式。
+
+**需要启用:** `#define HAL_USE_SOFTWARE_TIMER 1` (在 `hal_config.h` 中)
+
+### sw_timer_init
+
+```c
+void sw_timer_init(void);
+```
+
+初始化软件定时器模块，重置所有定时器槽位。
+
+### sw_timer_create
+
+```c
+hal_u8 sw_timer_create(
+    hal_tick_t interval,
+    hal_u8 mode,
+    timer_callback_t callback
+);
+```
+
+创建并启动一个软件定时器。
+
+| 参数 | 说明 |
+|------|------|
+| interval | 定时器间隔 (tick 数) |
+| mode | TIMER_MODE_ONE_SHOT (单次) 或 TIMER_MODE_PERIODIC (周期) |
+| callback | 定时器到期时的回调函数 |
+
+**返回值:** 定时器 ID (0~SOFTWARE_TIMER_MAX-1)，失败返回 HAL_TASK_ID_INVALID
+
+### sw_timer_start
+
+```c
+void sw_timer_start(hal_u8 timer_id);
+```
+
+启动或重启指定定时器，重置剩余时间为间隔值。
+
+### sw_timer_stop
+
+```c
+void sw_timer_stop(hal_u8 timer_id);
+```
+
+停止指定定时器，状态变为 EXPIRED。
+
+### sw_timer_delete
+
+```c
+void sw_timer_delete(hal_u8 timer_id);
+```
+
+删除指定定时器，释放槽位供新定时器使用。
+
+### sw_timer_get_state
+
+```c
+hal_u8 sw_timer_get_state(hal_u8 timer_id);
+```
+
+获取定时器当前状态。
+
+**返回值:** TIMER_STATE_UNUSED / TIMER_STATE_RUNNING / TIMER_STATE_EXPIRED
+
+### sw_timer_get_remaining
+
+```c
+hal_tick_t sw_timer_get_remaining(hal_u8 timer_id);
+```
+
+获取定时器剩余 tick 数。
+
+### sw_timer_process
+
+```c
+void sw_timer_process(void);
+```
+
+处理所有软件定时器。在系统 tick ISR 中自动调用，或手动调用。
+
+递减运行中定时器的剩余时间，到期时执行回调函数。
 
 ---
 

@@ -154,25 +154,32 @@ ISR 流程：
 
 ### 3.4 内存管理 (memory.c)
 
-**设计:** 线性 bump allocator
+**设计:** 环形缓冲区内存分配器 (First-Fit)
 
 ```
+内存池布局:
+  [Header][Block1][Header][Block2][Header][Block3]...
+
 初始化后:
-┌────────────────────────────────┐
-│  mem_pool (64 bytes)            │
-│  mem_alloc_ptr ─► 全部可用      │
-└────────────────────────────────┘
+  ┌────────────────────────────────┐
+  │  Header (free, size=N)         │
+  │  全部可用空间                   │
+  └────────────────────────────────┘
 
-分配 2 次后 (2 × 32B):
-┌──────────┬─────────────────────┐
-│ allocated│  free               │
-│  (64B)   │  (0B)               │
-└──────────┴─────────────────────┘
-           ▲
-     mem_alloc_ptr
+分配 2 次后:
+  ┌──────────┬──────────┬──────────┐
+  │ Header   │ Block1   │ Header   │ Block2   │ Header   │
+  │ (used)   │ (32B)    │ (used)   │ (32B)    │ (free)   │
+  └──────────┴──────────┴──────────┴──────────┴──────────┘
 ```
 
-**限制:** 仅支持 LIFO 释放
+**特性:**
+- 支持任意顺序释放 (不再限制为 LIFO)
+- 自动合并相邻空闲块，减少碎片
+- 提供 `mem_available()` 查询可用内存
+
+**栈溢出检测 (Canary):**
+启用 `HAL_USE_STACK_CANARY` 后，任务栈初始化时填充 `0xA5` 标记，可通过 `mem_check_stack_canary()` 检测溢出。
 
 ### 3.5 消息队列 (queue.c)
 
@@ -217,7 +224,71 @@ event_group_set(eg, FLAG_A):
 
 计数信号量，支持超时等待。
 
-### 3.8 上下文切换 (context_sdcc_8051.c)
+### 3.8 互斥量 (mutex.c)
+
+**设计:** 带优先级继承的互斥锁，防止优先级反转。
+
+```
+优先级反转场景:
+  Task_L (低优先级) 持有 mutex
+  Task_H (高优先级) 等待 mutex → 阻塞
+  Task_M (中优先级) 抢占 Task_L → Task_H 无法获得 mutex
+
+优先级继承解决:
+  Task_H 等待时，临时提升 Task_L 优先级到 Task_H 级别
+  Task_L 释放 mutex 后，恢复原始优先级
+```
+
+**API:**
+
+| 函数 | 说明 |
+|------|------|
+| `mutex_init()` | 初始化互斥量 |
+| `mutex_take()` | 获取锁 (非阻塞) |
+| `mutex_take_timeout()` | 获取锁 (带超时) |
+| `mutex_give()` | 释放锁 |
+| `mutex_is_locked()` | 查询锁状态 |
+| `mutex_get_owner()` | 获取持有者任务 ID |
+
+### 3.9 软件定时器 (software_timer.c)
+
+**设计:** 基于系统节拍的软件定时器，支持单次和周期模式。
+
+```
+定时器池 (SOFTWARE_TIMER_MAX = 4):
+  ┌─────────┬─────────┬─────────┬─────────┐
+  │ Timer 0 │ Timer 1 │ Timer 2 │ Timer 3 │
+  │ state   │ state   │ state   │ state   │
+  │ interval│ interval│ interval│ interval│
+  │ remaining│remaining│remaining│remaining│
+  │ callback│ callback│ callback│ callback│
+  └─────────┴─────────┴─────────┴─────────┘
+
+处理流程 (sw_timer_process):
+  每个 tick 调用:
+    for each timer:
+      if RUNNING and remaining > 0:
+        remaining--
+        if remaining == 0:
+          callback()
+          if PERIODIC: remaining = interval
+          else: state = EXPIRED
+```
+
+**API:**
+
+| 函数 | 说明 |
+|------|------|
+| `sw_timer_init()` | 初始化定时器模块 |
+| `sw_timer_create()` | 创建定时器 (返回 ID) |
+| `sw_timer_start()` | 启动/重启定时器 |
+| `sw_timer_stop()` | 停止定时器 |
+| `sw_timer_delete()` | 删除定时器 |
+| `sw_timer_get_state()` | 获取状态 |
+| `sw_timer_get_remaining()` | 获取剩余 tick 数 |
+| `sw_timer_process()` | 处理定时器 (在 tick ISR 中调用) |
+
+### 3.10 上下文切换 (context_sdcc_8051.c)
 
 **位置:** `src/hal/context_sdcc_8051.c`
 
@@ -280,21 +351,28 @@ include/hal/
 ├── hal_types.h        # 统一类型定义
 ├── hal_gpio.h         # GPIO 操作宏
 ├── hal_sdcc_8051.h    # SDCC 8051 参考实现
-└── hal_keil_8051.h    # Keil C51 参考实现
+├── hal_keil_8051.h    # Keil C51 参考实现
+├── hal_stm32.h        # STM32 (Cortex-M) 参考实现
+└── hal_host.h         # Host/x86 测试实现
 
 src/hal/
-└── context_sdcc_8051.c # SDCC 8051 上下文切换实现
+├── context_sdcc_8051.c # SDCC 8051 上下文切换实现
+└── context_stm32.c     # STM32 (Cortex-M) PendSV 上下文切换
 ```
 
 ### 4.2 自动编译器检测
 
 ```c
-#if defined(__SDCC) || defined(SDCC)
+#if defined(HOST_TEST)
+    #include "hal/hal_host.h"
+#elif defined(__SDCC) || defined(SDCC)
     #include "hal/hal_sdcc_8051.h"
 #elif defined(__KEIL__) || defined(__C51__)
     #include "hal/hal_keil_8051.h"
 #elif defined(__IAR__)
     #include "hal/hal_iar_8051.h"
+#elif defined(__ARMCC_VERSION) || defined(__GNUC__)
+    #include "hal/hal_stm32.h"
 #endif
 ```
 
@@ -329,10 +407,10 @@ src/hal/
 
 | 限制 | 说明 | 影响 |
 |------|------|------|
-| LIFO 内存释放 | mem_free 仅释放最后分配的块 | 需要谨慎管理内存生命周期 |
-| 无栈保护 | 无栈溢出检测 | 需合理设置栈大小 |
+| 无栈保护 | 无硬件栈溢出检测 | 需合理设置栈大小 (可用 canary 软件检测) |
 | 同优先级轮询 | 同优先级任务按顺序执行 | 不支持时间片轮转 |
-| Flash 限制 | 8KB Flash 限制功能扩展 | 需精简代码或使用更大芯片 |
+| Flash 限制 | 8KB Flash 限制功能扩展 | 需通过 hal_config.h 按需启用模块 |
+| 单地址空间 | 8051 无 MPU/MMU | 无内存保护，任务可互相干扰 |
 
 ---
 
@@ -341,8 +419,11 @@ src/hal/
 | 阶段 | 改进项 | 难度 | 状态 |
 |------|--------|------|------|
 | P0 | 抢占式上下文切换 (Timer ISR) | 高 | ✅ 已完成 |
-| P1 | 环形缓冲区内存分配器 | 中 | 待办 |
-| P1 | 栈溢出检测 (canary) | 低 | 待办 |
-| P2 | 互斥量 (Mutex) | 中 | 待办 |
-| P2 | STM32 HAL 实现 | 中 | 待办 |
-| P3 | 软件定时器 | 高 | 待办 |
+| P1 | 环形缓冲区内存分配器 | 中 | ✅ 已完成 |
+| P1 | 栈溢出检测 (canary) | 低 | ✅ 已完成 |
+| P2 | 互斥量 (Mutex) | 中 | ✅ 已完成 |
+| P2 | STM32 HAL 实现 | 中 | ✅ 已完成 |
+| P3 | 软件定时器 | 高 | ✅ 已完成 |
+| P4 | Host-based 单元测试 | 中 | ✅ 已完成 |
+| P4 | 软件定时器 (Flash 优化) | 中 | 待办 |
+| P4 | 完整 IPC 模块 (Queue/Event/Semaphore) | 中 | 待办 |

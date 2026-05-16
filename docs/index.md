@@ -20,33 +20,43 @@
 │   │   ├── memory.h        # 内存管理
 │   │   ├── queue.h         # 消息队列
 │   │   ├── event.h         # 事件标志组
-│   │   └── semaphore.h     # 信号量
+│   │   ├── semaphore.h     # 信号量
+│   │   ├── mutex.h         # 互斥量 (带优先级继承)
+│   │   └── software_timer.h # 软件定时器
 │   └── hal/                # 硬件抽象层
 │       ├── hal.h           # HAL 主接口
 │       ├── hal_config.h    # 集中配置
 │       ├── hal_types.h     # 统一类型定义
 │       ├── hal_gpio.h      # GPIO 操作宏
 │       ├── hal_sdcc_8051.h # SDCC 实现
-│       └── hal_keil_8051.h # Keil 实现
+│       ├── hal_keil_8051.h # Keil 实现
+│       ├── hal_stm32.h     # STM32 实现
+│       └── hal_host.h      # Host/x86 测试实现
 ├── src/
 │   ├── main.c              # 应用入口
 │   ├── hal/                # HAL 实现 (芯片相关)
-│   │   └── context_sdcc_8051.c  # 上下文切换
+│   │   ├── context_sdcc_8051.c  # 8051 上下文切换
+│   │   └── context_stm32.c      # STM32 上下文切换
 │   └── rtos/               # RTOS 模块实现 (芯片无关)
 │       ├── kernel.c
 │       ├── timer.c
 │       ├── memory.c
+│       ├── mutex.c
+│       ├── software_timer.c
 │       ├── queue.c
 │       ├── event.c
 │       └── semaphore.c
 ├── scripts/
 │   ├── build_and_simulate.sh   # 构建+模拟
 │   ├── verify_simulation.sh    # 模拟验证
-│   └── verify_task_switch.sh   # 任务切换验证
+│   ├── verify_task_switch.sh   # 任务切换验证
+│   └── run_host_tests.sh       # Host-based 单元测试
 ├── docs/                   # 文档
 ├── examples/               # 示例代码
 ├── lib/                    # 外部库
 ├── test/                   # 测试代码
+│   ├── test_rtos.c         # 单元测试用例
+│   └── test_runner.h/c     # 测试框架
 └── platformio.ini          # 构建配置
 ```
 

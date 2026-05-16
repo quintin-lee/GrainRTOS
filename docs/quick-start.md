@@ -53,6 +53,13 @@ bash scripts/build_and_simulate.sh
 bash scripts/verify_task_switch.sh
 ```
 
+### 5. Host-based 单元测试
+
+```bash
+# 在 x86/Linux 上运行单元测试 (无需 8051 硬件)
+bash scripts/run_host_tests.sh
+```
+
 ## 编写应用程序
 
 ### 最小示例
@@ -180,22 +187,37 @@ void main(void) {
 | 项目 | 大小 |
 |------|------|
 | RTOS 核心 (kernel, timer, memory) | ~3KB |
-| IPC (queue, event, semaphore) | ~2KB |
 | HAL (context_sdcc_8051 + headers) | ~1.5KB |
+| Mutex (优先级继承) | ~0.5KB |
 | 应用代码 (main.c) | ~0.5KB |
-| **合计** | **~7KB / 8KB** |
+| **合计** | **~5.5KB / 8KB (67.8%)** |
+
+> **注意:** Queue/Event/Semaphore/Software Timer 模块因 Flash 限制默认在 `platformio.ini` 中排除。可通过修改 `hal_config.h` 中的功能开关和 `platformio.ini` 的 `build_src_filter` 按需启用。
 
 ## 配置参数
 
 在 `include/hal/hal_config.h` 中修改:
 
 ```c
+// 系统配置
 #define HAL_FOSC          11059200UL   // 系统时钟 (Hz)
 #define HAL_TICK_HZ       100          // 系统节拍频率 (Hz)
 #define HAL_MAX_TASKS     4            // 最大任务数
 #define HAL_MEM_POOL_SIZE 64           // 内存池大小
 #define HAL_STACK_SIZE    32           // 任务栈大小
+
+// 功能开关 (按需启用以节省 Flash)
+#define HAL_USE_QUEUE           0      // 消息队列
+#define HAL_USE_EVENT           0      // 事件标志组
+#define HAL_USE_SEMAPHORE       0      // 信号量
+#define HAL_USE_MUTEX           1      // 互斥量 (带优先级继承)
+#define HAL_USE_SOFTWARE_TIMER  0      // 软件定时器
+#define HAL_USE_STACK_CANARY    0      // 栈溢出检测
+#define HAL_USE_IDLE_SLEEP      0      // 空闲模式省电
+#define HAL_USE_WDT             0      // 看门狗
 ```
+
+> 启用模块后，需在 `platformio.ini` 的 `build_src_filter` 中移除对应的排除项。
 
 ## 下一步
 

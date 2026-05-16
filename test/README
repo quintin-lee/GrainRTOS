@@ -1,11 +1,52 @@
+# MiniRTOS 测试
 
-This directory is intended for PlatformIO Test Runner and project tests.
+## Host-based 单元测试
 
-Unit Testing is a software testing method by which individual units of
-source code, sets of one or more MCU program modules together with associated
-control data, usage procedures, and operating procedures, are tested to
-determine whether they are fit for use. Unit testing finds problems early
-in the development cycle.
+在 x86/Linux 上运行，无需 8051 硬件或模拟器。
 
-More information about PlatformIO Unit Testing:
-- https://docs.platformio.org/en/latest/advanced/unit-testing/index.html
+```bash
+# 运行所有测试
+bash scripts/run_host_tests.sh
+```
+
+### 测试覆盖
+
+| 模块 | 测试项 | 状态 |
+|------|--------|------|
+| 内存分配器 | 分配/释放/任意顺序/碎片处理 | ✅ |
+| 互斥量 | 锁/解锁/优先级继承 | 待添加 |
+| 队列 | 发送/接收/溢出 | 待添加 |
+| 事件标志组 | 置位/清除/等待 | 待添加 |
+| 信号量 | 获取/释放/超时 | 待添加 |
+
+### 添加测试
+
+编辑 `test/test_rtos.c`，按照现有模式添加测试用例：
+
+```c
+void test_your_feature(void) {
+    TEST_CASE("Your Feature");
+
+    // 测试逻辑
+    TEST_ASSERT(condition, "描述");
+}
+
+// 在 main() 中调用
+int main(void) {
+    test_init();
+    test_your_feature();
+    return test_finish();
+}
+```
+
+## ucSim 仿真测试
+
+在 8051 模拟器上运行，验证实际硬件行为。
+
+```bash
+# 构建并运行仿真
+bash scripts/build_and_simulate.sh
+
+# 验证任务切换
+bash scripts/verify_task_switch.sh
+```
