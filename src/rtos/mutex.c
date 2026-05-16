@@ -15,6 +15,8 @@
 
 #include "rtos/mutex.h"
 
+#if HAL_USE_MUTEX
+
 /**
  * @brief 初始化互斥锁
  * 
@@ -87,3 +89,5 @@ hal_u8 mutex_is_locked(mutex_t HAL_XDATA * mtx) {
 hal_task_id_t mutex_get_owner(mutex_t HAL_XDATA * mtx) {
     return mtx->owner;
 }
+
+#endif /* HAL_USE_MUTEX */
