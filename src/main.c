@@ -15,7 +15,9 @@
 #define APP_STACK_SIZE HAL_STACK_SIZE
 
 hal_u8 HAL_XDATA memory_pool[HAL_MEM_POOL_SIZE];
+#if HAL_USE_MUTEX
 mutex_t HAL_XDATA shared_data_mutex;
+#endif
 static hal_u8 HAL_XDATA shared_counter = 0;
 
 void task1_led_blink(void) {
@@ -27,10 +29,14 @@ void task1_led_blink(void) {
 
 void task2_producer(void) {
     while (1) {
+#if HAL_USE_MUTEX
         if (mutex_take(&shared_data_mutex)) {
             shared_counter++;
             mutex_give(&shared_data_mutex);
         }
+#else
+        shared_counter++;
+#endif
         task_delay(100);
     }
 }
@@ -38,11 +44,16 @@ void task2_producer(void) {
 void task3_consumer(void) {
     hal_u8 local_count;
     while (1) {
+#if HAL_USE_MUTEX
         if (mutex_take(&shared_data_mutex)) {
             local_count = shared_counter;
             mutex_give(&shared_data_mutex);
             P2 = local_count;
         }
+#else
+        local_count = shared_counter;
+        P2 = local_count;
+#endif
         task_delay(10);
     }
 }
@@ -50,7 +61,9 @@ void task3_consumer(void) {
 void main() {
     kernel_init();
     mem_init(memory_pool, sizeof(memory_pool));
+#if HAL_USE_MUTEX
     mutex_init(&shared_data_mutex);
+#endif
 
     task_create(task1_led_blink, HAL_PRIORITY_HIGH, APP_STACK_SIZE);
     task_create(task2_producer, HAL_PRIORITY_NORMAL, APP_STACK_SIZE);
@@ -85,7 +98,9 @@ static const uint16_t LED_PIN = GPIO_PIN_12;  // F407VE Discovery onboard LED
 #define APP_STACK_SIZE 256  // STM32 has more RAM
 
 hal_u8 memory_pool[512];
+#if HAL_USE_MUTEX
 mutex_t shared_data_mutex;
+#endif
 static volatile hal_u8 shared_counter = 0;
 
 void task1_led_blink(void) {
@@ -97,10 +112,14 @@ void task1_led_blink(void) {
 
 void task2_producer(void) {
     while (1) {
+#if HAL_USE_MUTEX
         if (mutex_take(&shared_data_mutex)) {
             shared_counter++;
             mutex_give(&shared_data_mutex);
         }
+#else
+        shared_counter++;
+#endif
         task_delay(100);
     }
 }
@@ -108,11 +127,16 @@ void task2_producer(void) {
 void task3_consumer(void) {
     hal_u8 local_count;
     while (1) {
+#if HAL_USE_MUTEX
         if (mutex_take(&shared_data_mutex)) {
             local_count = shared_counter;
             mutex_give(&shared_data_mutex);
             // Output to GPIO port or UART
         }
+#else
+        local_count = shared_counter;
+        // Output to GPIO port or UART
+#endif
         task_delay(10);
     }
 }
@@ -143,7 +167,9 @@ int main(void) {
     // Initialize RTOS
     kernel_init();
     mem_init(memory_pool, sizeof(memory_pool));
+#if HAL_USE_MUTEX
     mutex_init(&shared_data_mutex);
+#endif
 
     task_create(task1_led_blink, HAL_PRIORITY_HIGH, APP_STACK_SIZE);
     task_create(task2_producer, HAL_PRIORITY_NORMAL, APP_STACK_SIZE);

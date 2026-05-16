@@ -21,6 +21,8 @@
 
 #include "rtos/software_timer.h"
 
+#if HAL_USE_SOFTWARE_TIMER
+
 /** @brief 软件定时器池，存储所有定时器实例 */
 static software_timer_t HAL_XDATA timer_pool[SOFTWARE_TIMER_MAX];
 
@@ -199,3 +201,5 @@ void sw_timer_process(void) {
         }
     }
 }
+
+#endif /* HAL_USE_SOFTWARE_TIMER */

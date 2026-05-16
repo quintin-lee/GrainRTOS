@@ -20,6 +20,8 @@
 #include "kernel.h"
 #include "rtos/queue.h"
 
+#if HAL_USE_QUEUE
+
 /**
  * @brief 初始化队列
  * 
@@ -191,3 +193,5 @@ hal_u8 queue_full(queue_t HAL_XDATA * queue) {
 hal_u8 queue_count(queue_t HAL_XDATA * queue) {
     return queue->count;
 }
+
+#endif /* HAL_USE_QUEUE */

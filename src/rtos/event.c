@@ -23,6 +23,8 @@
 #include "kernel.h"
 #include "rtos/event.h"
 
+#if HAL_USE_EVENT
+
 /**
  * @brief 初始化事件标志组
  * 
@@ -194,3 +196,5 @@ hal_u8 event_group_wait_timeout(event_group_t HAL_XDATA * eg, hal_u8 flags, hal_
 
     return timeout ? WAIT_TIMEOUT : WAIT_OK;
 }
+
+#endif /* HAL_USE_EVENT */

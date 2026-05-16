@@ -21,6 +21,8 @@
 #include "kernel.h"
 #include "rtos/semaphore.h"
 
+#if HAL_USE_SEMAPHORE
+
 /**
  * @brief 初始化信号量
  * 
@@ -126,3 +128,5 @@ hal_u8 sem_take_timeout(semaphore_t HAL_XDATA * sem, hal_tick_t timeout_ticks) {
 hal_u8 sem_count(semaphore_t HAL_XDATA * sem) {
     return sem->count;
 }
+
+#endif /* HAL_USE_SEMAPHORE */
