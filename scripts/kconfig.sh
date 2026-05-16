@@ -1,9 +1,9 @@
 #!/bin/bash
 #
-# kconfig.sh - RTOS Kernel Configuration Generator with Interactive Menu
+# kconfig.sh - RTOS Kernel Configuration Generator with TUI (dialog)
 #
 # Usage:
-#   ./scripts/kconfig.sh menu                           # Interactive menu (default)
+#   ./scripts/kconfig.sh                                # TUI menu (default)
 #   ./scripts/kconfig.sh list                          # List available presets
 #   ./scripts/kconfig.sh apply <preset>                # Apply a preset config
 #   ./scripts/kconfig.sh apply -f <config_file>        # Apply custom config file
@@ -18,32 +18,41 @@ PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 CONFIGS_DIR="$PROJECT_DIR/configs"
 HAL_CONFIG="$PROJECT_DIR/include/hal/hal_config.h"
 
-# Color codes
+# Color codes for CLI output
 RED='\033[0;31m'
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 CYAN='\033[0;36m'
-MAGENTA='\033[0;35m'
 BOLD='\033[1m'
 NC='\033[0m'
 
-# All configurable options with descriptions
-declare -A CONFIG_DESC=(
-    ["HAL_FOSC"]="System clock frequency (Hz)"
-    ["HAL_TICK_HZ"]="System tick frequency (Hz)"
-    ["HAL_MAX_TASKS"]="Maximum number of tasks"
-    ["HAL_MEM_POOL_SIZE"]="Memory pool size (bytes)"
-    ["HAL_STACK_SIZE"]="Per-task stack size (bytes)"
-    ["HAL_USE_QUEUE"]="Message queue (0=off, 1=on)"
-    ["HAL_USE_EVENT"]="Event flags group (0=off, 1=on)"
-    ["HAL_USE_SEMAPHORE"]="Semaphore (0=off, 1=on)"
-    ["HAL_USE_MUTEX"]="Mutex lock (0=off, 1=on)"
-    ["HAL_USE_SOFTWARE_TIMER"]="Software timer (0=off, 1=on)"
-    ["HAL_USE_IDLE_SLEEP"]="Idle task sleep mode (0=off, 1=on)"
-    ["HAL_USE_WDT"]="Watchdog support (0=off, 1=on)"
-    ["HAL_USE_STACK_CANARY"]="Stack overflow detection (0=off, 1=on)"
-    ["HAL_TIME_SLICE"]="Time-slice round-robin period (ticks, 0=off)"
+BACKTITLE="RTOS Kernel Configuration v2.0"
+
+# All config keys in display order
+CONFIG_KEYS=(
+    HAL_FOSC HAL_TICK_HZ HAL_MAX_TASKS HAL_MEM_POOL_SIZE HAL_STACK_SIZE
+    HAL_USE_QUEUE HAL_USE_EVENT HAL_USE_SEMAPHORE HAL_USE_MUTEX
+    HAL_USE_SOFTWARE_TIMER HAL_USE_IDLE_SLEEP HAL_USE_WDT
+    HAL_USE_STACK_CANARY HAL_TIME_SLICE
+)
+
+# Labels for form display
+declare -A CONFIG_LABELS=(
+    ["HAL_FOSC"]="System clock (Hz)"
+    ["HAL_TICK_HZ"]="Tick frequency (Hz)"
+    ["HAL_MAX_TASKS"]="Max tasks"
+    ["HAL_MEM_POOL_SIZE"]="Memory pool (bytes)"
+    ["HAL_STACK_SIZE"]="Stack size (bytes)"
+    ["HAL_USE_QUEUE"]="Message queue (0/1)"
+    ["HAL_USE_EVENT"]="Event flags (0/1)"
+    ["HAL_USE_SEMAPHORE"]="Semaphore (0/1)"
+    ["HAL_USE_MUTEX"]="Mutex lock (0/1)"
+    ["HAL_USE_SOFTWARE_TIMER"]="Software timer (0/1)"
+    ["HAL_USE_IDLE_SLEEP"]="Idle sleep (0/1)"
+    ["HAL_USE_WDT"]="Watchdog (0/1)"
+    ["HAL_USE_STACK_CANARY"]="Stack canary (0/1)"
+    ["HAL_TIME_SLICE"]="Time-slice (ticks)"
 )
 
 # Default values
@@ -99,33 +108,18 @@ declare -A PLATFORM_DEFAULTS_STM32=(
     ["HAL_TIME_SLICE"]="10"
 )
 
-# All config keys in display order
-CONFIG_KEYS=(
-    HAL_FOSC HAL_TICK_HZ HAL_MAX_TASKS HAL_MEM_POOL_SIZE HAL_STACK_SIZE
-    HAL_USE_QUEUE HAL_USE_EVENT HAL_USE_SEMAPHORE HAL_USE_MUTEX
-    HAL_USE_SOFTWARE_TIMER HAL_USE_IDLE_SLEEP HAL_USE_WDT
-    HAL_USE_STACK_CANARY HAL_TIME_SLICE
-)
-
 # Global config values
 declare -A CONFIG_VALUES
 
-print_header() {
-    echo -e "${BLUE}╔══════════════════════════════════════════════╗${NC}"
-    echo -e "${BLUE}║     RTOS Kernel Configuration Generator      ║${NC}"
-    echo -e "${BLUE}╚══════════════════════════════════════════════╝${NC}"
-    echo ""
-}
+# ============================================================
+# Core Functions
+# ============================================================
 
 parse_config() {
     local config_file="$1"
-    
-    # Reset to defaults first
     for key in "${!CONFIG_DEFAULTS[@]}"; do
         CONFIG_VALUES["$key"]="${CONFIG_DEFAULTS[$key]}"
     done
-
-    # Override with config file values
     while IFS='=' read -r key value; do
         [[ "$key" =~ ^[[:space:]]*# ]] && continue
         [[ -z "$key" ]] && continue
@@ -248,7 +242,7 @@ generate_header() {
  * @{
  */
 
-/** @brief Time-slice round-robin period (ticks), 0 = disabled (pure priority scheduling) */
+/** @brief Time-slice round-robin period (ticks), 0 = disabled */
 #ifndef HAL_TIME_SLICE
 #define HAL_TIME_SLICE  ${CONFIG_VALUES[HAL_TIME_SLICE]}
 #endif
@@ -258,6 +252,264 @@ generate_header() {
 #endif /* HAL_CONFIG_H */
 EOF
 }
+
+apply_config() {
+    local source_desc="$1"
+    generate_header "$source_desc" > "$HAL_CONFIG"
+}
+
+build_summary_text() {
+    local text=""
+    text+="Configuration Applied!\n\n"
+    text+="Source: $1\n"
+    text+="Output: $HAL_CONFIG\n\n"
+    text+="Key Settings:\n"
+    text+="  HAL_FOSC        = ${CONFIG_VALUES[HAL_FOSC]}\n"
+    text+="  HAL_TICK_HZ     = ${CONFIG_VALUES[HAL_TICK_HZ]}\n"
+    text+="  HAL_MAX_TASKS   = ${CONFIG_VALUES[HAL_MAX_TASKS]}\n"
+    text+="  HAL_MEM_POOL    = ${CONFIG_VALUES[HAL_MEM_POOL_SIZE]}\n"
+    text+="  HAL_STACK_SIZE  = ${CONFIG_VALUES[HAL_STACK_SIZE]}\n"
+    text+="  HAL_TIME_SLICE  = ${CONFIG_VALUES[HAL_TIME_SLICE]}\n\n"
+    text+="Features:\n"
+    for key in HAL_USE_QUEUE HAL_USE_EVENT HAL_USE_SEMAPHORE HAL_USE_MUTEX \
+               HAL_USE_SOFTWARE_TIMER HAL_USE_IDLE_SLEEP HAL_USE_WDT HAL_USE_STACK_CANARY; do
+        local short_name="${key#HAL_USE_}"
+        local val="${CONFIG_VALUES[$key]}"
+        if [[ "$val" == "1" ]]; then
+            text+="  [ON]  $short_name\n"
+        else
+            text+="  [OFF] $short_name\n"
+        fi
+    done
+    echo -e "$text"
+}
+
+# ============================================================
+# TUI Functions using dialog
+# ============================================================
+
+tui_main_menu() {
+    local choice
+    choice=$(dialog --backtitle "$BACKTITLE" \
+        --title "RTOS Kernel Configuration" \
+        --menu "Select Target Platform:" \
+        15 55 6 \
+        "8051"  "STC89C52RC - Limited RAM/ROM, SDCC" \
+        "stm32" "Cortex-M - More resources, GCC" \
+        2>&1 >/dev/tty)
+
+    case "$choice" in
+        8051) tui_8051_menu ;;
+        stm32) tui_stm32_menu ;;
+        *) return 1 ;;
+    esac
+}
+
+tui_platform_menu() {
+    local platform="$1"
+    local title display_platform
+
+    if [[ "$platform" == "8051" ]]; then
+        title="8051 Platform - Select Preset"
+        display_platform="8051"
+    else
+        title="STM32 Platform - Select Preset"
+        display_platform="STM32"
+    fi
+
+    local choice
+    choice=$(dialog --backtitle "$BACKTITLE" \
+        --title "$title" \
+        --menu "Choose a configuration preset:" \
+        15 60 7 \
+        "minimal"    "Scheduler + Memory only" \
+        "standard"   "+ Mutex lock" \
+        "ipc"        "Queue + Event + Semaphore + Mutex" \
+        "full"       "All features enabled" \
+        "" "---" \
+        "custom"     "Edit configuration manually" \
+        "loadfile"   "Load from config file" \
+        2>&1 >/dev/tty)
+
+    case "$choice" in
+        minimal|standard|ipc|full)
+            tui_apply_preset "${display_platform,,}_${choice}" "$display_platform"
+            ;;
+        custom)
+            tui_custom_config "$display_platform"
+            ;;
+        loadfile)
+            tui_load_file
+            ;;
+        *) return 1 ;;
+    esac
+}
+
+tui_8051_menu() { tui_platform_menu "8051"; }
+tui_stm32_menu() { tui_platform_menu "stm32"; }
+
+tui_apply_preset() {
+    local preset_name="$1"
+    local platform="$2"
+    local config_file="$CONFIGS_DIR/${preset_name}.conf"
+
+    if [[ ! -f "$config_file" ]]; then
+        dialog --backtitle "$BACKTITLE" \
+            --title "Error" \
+            --msgbox "Preset '$preset_name' not found!\n\nExpected: $config_file" \
+            10 55 2>/dev/tty
+        return
+    fi
+
+    parse_config "$config_file"
+    apply_config "preset: $preset_name"
+
+    local summary
+    summary=$(build_summary_text "Preset: $preset_name ($platform)")
+
+    dialog --backtitle "$BACKTITLE" \
+        --title "Configuration Applied" \
+        --msgbox "$summary" \
+        25 60 2>/dev/tty
+}
+
+tui_custom_config() {
+    local platform="$1"
+
+    # Initialize with platform defaults
+    if [[ "$platform" == "8051" ]]; then
+        for key in "${CONFIG_KEYS[@]}"; do
+            CONFIG_VALUES["$key"]="${PLATFORM_DEFAULTS_8051[$key]:-${CONFIG_DEFAULTS[$key]}}"
+        done
+    else
+        for key in "${CONFIG_KEYS[@]}"; do
+            CONFIG_VALUES["$key"]="${PLATFORM_DEFAULTS_STM32[$key]:-${CONFIG_DEFAULTS[$key]}}"
+        done
+    fi
+
+    local height=24
+    local form_height=14
+
+    while true; do
+        # Build form arguments
+        local form_args=()
+        local row=1
+        for key in "${CONFIG_KEYS[@]}"; do
+            form_args+=("${CONFIG_LABELS[$key]}" "$row" 1 "${CONFIG_VALUES[$key]}" "$row" 24 20 15)
+            ((row++))
+        done
+
+        local result
+        result=$(dialog --backtitle "$BACKTITLE" \
+            --title "Custom Configuration - $platform" \
+            --form "Edit values (0=OFF, 1=ON for features):" \
+            "$height" 60 "$form_height" \
+            "${form_args[@]}" \
+            2>&1 >/dev/tty) || return
+
+        # Parse result - dialog returns newline-separated values
+        local -a values
+        IFS=$'\n' read -r -d '' -a values <<< "$result" || true
+
+        # Validate and update
+        local valid=true
+        local idx=0
+        for key in "${CONFIG_KEYS[@]}"; do
+            local new_val="${values[$idx]:-}"
+            if [[ -z "$new_val" ]]; then
+                new_val="${CONFIG_VALUES[$key]}"
+            fi
+            if [[ "$key" == HAL_USE_* ]]; then
+                if [[ "$new_val" != "0" && "$new_val" != "1" ]]; then
+                    dialog --backtitle "$BACKTITLE" \
+                        --title "Validation Error" \
+                        --msgbox "$key must be 0 or 1, got: $new_val" \
+                        8 50 2>/dev/tty
+                    valid=false
+                    break
+                fi
+            fi
+            CONFIG_VALUES["$key"]="$new_val"
+            ((idx++))
+        done
+
+        if $valid; then
+            # Confirm apply
+            local confirm
+            confirm=$(dialog --backtitle "$BACKTITLE" \
+                --title "Apply Configuration?" \
+                --yesno "Apply custom configuration for $platform?\n\nThis will overwrite $HAL_CONFIG" \
+                10 55 2>&1 >/dev/tty) || continue
+
+            apply_config "custom ($platform)"
+
+            local summary
+            summary=$(build_summary_text "Custom ($platform)")
+
+            dialog --backtitle "$BACKTITLE" \
+                --title "Configuration Applied" \
+                --msgbox "$summary" \
+                25 60 2>/dev/tty
+            return
+        fi
+    done
+}
+
+tui_load_file() {
+    # Build list of available config files
+    local menu_items=()
+    for conf in "$CONFIGS_DIR"/*.conf; do
+        if [[ -f "$conf" ]]; then
+            local name
+            name=$(basename "$conf")
+            local desc
+            desc=$(head -1 "$conf" | sed 's/^# //')
+            menu_items+=("$name" "$desc")
+        fi
+    done
+
+    if [[ ${#menu_items[@]} -eq 0 ]]; then
+        dialog --backtitle "$BACKTITLE" \
+            --title "Error" \
+            --msgbox "No config files found in $CONFIGS_DIR" \
+        8 55 2>/dev/tty
+        return
+    fi
+
+    local choice
+    choice=$(dialog --backtitle "$BACKTITLE" \
+        --title "Load Configuration File" \
+        --menu "Select a config file:" \
+        18 60 10 \
+        "${menu_items[@]}" \
+        2>&1 >/dev/tty) || return
+
+    if [[ -n "$choice" && -f "$choice" ]]; then
+        parse_config "$choice"
+        apply_config "file: $(basename "$choice")"
+
+        local summary
+        summary=$(build_summary_text "File: $(basename "$choice")")
+
+        dialog --backtitle "$BACKTITLE" \
+            --title "Configuration Loaded" \
+            --msgbox "$summary" \
+            25 60 2>/dev/tty
+    fi
+}
+
+tui_main_loop() {
+    while true; do
+        if ! tui_main_menu; then
+            break
+        fi
+    done
+    dialog --backtitle "$BACKTITLE" --clear 2>/dev/tty
+}
+
+# ============================================================
+# CLI Commands (backward compatible)
+# ============================================================
 
 cmd_apply() {
     local config_file=""
@@ -285,7 +537,7 @@ cmd_apply() {
     fi
 
     parse_config "$config_file"
-    generate_header "$source_desc" > "$HAL_CONFIG"
+    apply_config "$source_desc"
 
     echo -e "${GREEN}✓ Configuration applied from $source_desc${NC}"
     echo -e "${GREEN}✓ Generated: $HAL_CONFIG${NC}"
@@ -356,304 +608,26 @@ cmd_diff() {
 }
 
 # ============================================================
-# Interactive Menu System
+# Main Entry Point
 # ============================================================
 
-wait_for_key() {
-    echo -e "${YELLOW}Press Enter to continue...${NC}"
-    read -r
-}
+# Check if running in interactive terminal for TUI
+if [[ -t 0 && -z "${1:-}" && -x "$(command -v dialog 2>/dev/null)" ]]; then
+    tui_main_loop
+    exit 0
+fi
 
-clear_screen() {
-    clear
-}
-
-show_current_config() {
-    echo -e "${BOLD}Current Configuration:${NC}"
-    echo -e "${BLUE}─────────────────────────────────────────${NC}"
-    for key in "${CONFIG_KEYS[@]}"; do
-        local val="${CONFIG_VALUES[$key]:-?}"
-        local desc="${CONFIG_DESC[$key]}"
-        local display_val="$val"
-        if [[ "$key" == HAL_USE_* ]]; then
-            if [[ "$val" == "1" ]]; then
-                display_val="${GREEN}ON${NC}"
-            else
-                display_val="${RED}OFF${NC}"
-            fi
-        fi
-        printf "  ${CYAN}%-25s${NC} %-8s  %s\n" "$key" "$display_val" "$desc"
-    done
-    echo -e "${BLUE}─────────────────────────────────────────${NC}"
-    echo ""
-}
-
-menu_platform_select() {
-    while true; do
-        clear_screen
-        print_header
-        echo -e "${BOLD}Select Target Platform:${NC}"
-        echo -e "${BLUE}─────────────────────────────────────────${NC}"
-        echo ""
-        echo -e "  ${CYAN}1)${NC} 8051 (STC89C52RC)  - Limited RAM/ROM, SDCC compiler"
-        echo -e "  ${CYAN}2)${NC} STM32 (Cortex-M)   - More resources, GCC compiler"
-        echo ""
-        echo -e "${BLUE}─────────────────────────────────────────${NC}"
-        echo -e "  ${CYAN}0)${NC} Exit"
-        echo ""
-        read -rp "  Enter choice [0-2]: " choice
-        
-        case "$choice" in
-            1) menu_8051_presets; return ;;
-            2) menu_stm32_presets; return ;;
-            0) echo -e "${YELLOW}Goodbye!${NC}"; exit 0 ;;
-            *) echo -e "${RED}Invalid choice${NC}"; sleep 1 ;;
-        esac
-    done
-}
-
-menu_8051_presets() {
-    while true; do
-        clear_screen
-        print_header
-        echo -e "${BOLD}8051 Platform - Select Preset${NC}"
-        echo -e "${BLUE}─────────────────────────────────────────${NC}"
-        echo ""
-        echo -e "  ${CYAN}1)${NC} Minimal     - Scheduler + Memory only (~2KB ROM)"
-        echo -e "  ${CYAN}2)${NC} Standard    - + Mutex lock (~3KB ROM)"
-        echo -e "  ${CYAN}3)${NC} Full        - All features enabled (~6KB ROM)"
-        echo -e "  ${CYAN}4)${NC} IPC         - Queue + Event + Semaphore + Mutex"
-        echo ""
-        echo -e "  ${CYAN}5)${NC} Custom      - Manually configure each option"
-        echo -e "  ${CYAN}6)${NC} Load from file"
-        echo ""
-        echo -e "${BLUE}─────────────────────────────────────────${NC}"
-        echo -e "  ${CYAN}0)${NC} Back to Platform Menu"
-        echo ""
-        read -rp "  Enter choice [0-6]: " choice
-        
-        case "$choice" in
-            1) apply_preset "8051_minimal" "8051"; return ;;
-            2) apply_preset "8051_standard" "8051"; return ;;
-            3) apply_preset "8051_full" "8051"; return ;;
-            4) apply_preset "8051_ipc" "8051"; return ;;
-            5) menu_custom "8051"; return ;;
-            6) menu_load_file; return ;;
-            0) return ;;
-            *) echo -e "${RED}Invalid choice${NC}"; sleep 1 ;;
-        esac
-    done
-}
-
-menu_stm32_presets() {
-    while true; do
-        clear_screen
-        print_header
-        echo -e "${BOLD}STM32 Platform - Select Preset${NC}"
-        echo -e "${BLUE}─────────────────────────────────────────${NC}"
-        echo ""
-        echo -e "  ${CYAN}1)${NC} Minimal     - Scheduler + Memory only"
-        echo -e "  ${CYAN}2)${NC} Standard    - + Mutex lock"
-        echo -e "  ${CYAN}3)${NC} Full        - All features enabled"
-        echo -e "  ${CYAN}4)${NC} IPC         - Queue + Event + Semaphore + Mutex"
-        echo ""
-        echo -e "  ${CYAN}5)${NC} Custom      - Manually configure each option"
-        echo -e "  ${CYAN}6)${NC} Load from file"
-        echo ""
-        echo -e "${BLUE}─────────────────────────────────────────${NC}"
-        echo -e "  ${CYAN}0)${NC} Back to Platform Menu"
-        echo ""
-        read -rp "  Enter choice [0-6]: " choice
-        
-        case "$choice" in
-            1) apply_preset "stm32_minimal" "stm32"; return ;;
-            2) apply_preset "stm32_standard" "stm32"; return ;;
-            3) apply_preset "stm32_full" "stm32"; return ;;
-            4) apply_preset "stm32_ipc" "stm32"; return ;;
-            5) menu_custom "stm32"; return ;;
-            6) menu_load_file; return ;;
-            0) return ;;
-            *) echo -e "${RED}Invalid choice${NC}"; sleep 1 ;;
-        esac
-    done
-}
-
-apply_preset() {
-    local preset_name="$1"
-    local platform="$2"
-    local config_file="$CONFIGS_DIR/${preset_name}.conf"
-    
-    if [[ ! -f "$config_file" ]]; then
-        echo -e "${RED}Error: Preset '$preset_name' not found${NC}"
-        wait_for_key
-        return
-    fi
-    
-    parse_config "$config_file"
-    generate_header "preset: $preset_name" > "$HAL_CONFIG"
-    
-    clear_screen
-    print_header
-    echo -e "${GREEN}✓ Configuration Applied Successfully!${NC}"
-    echo -e "${GREEN}✓ Preset: $preset_name${NC}"
-    echo -e "${GREEN}✓ Generated: $HAL_CONFIG${NC}"
-    echo ""
-    show_current_config
-    wait_for_key
-}
-
-menu_load_file() {
-    clear_screen
-    print_header
-    echo -e "${BOLD}Load Configuration from File${NC}"
-    echo -e "${BLUE}─────────────────────────────────────────${NC}"
-    echo ""
-    
-    echo -e "Available config files in ${YELLOW}$CONFIGS_DIR${NC}:"
-    echo ""
-    local idx=1
-    local -a files=()
-    for conf in "$CONFIGS_DIR"/*.conf; do
-        if [[ -f "$conf" ]]; then
-            local name=$(basename "$conf")
-            files+=("$conf")
-            printf "  ${CYAN}%d)${NC} %s\n" "$idx" "$name"
-            ((idx++))
-        fi
-    done
-    echo ""
-    echo -e "${BLUE}─────────────────────────────────────────${NC}"
-    echo -e "  ${CYAN}0)${NC} Back"
-    echo ""
-    read -rp "  Select file number or enter custom path [0-$((idx-1))]: " choice
-    
-    if [[ "$choice" == "0" ]]; then
-        return
-    elif [[ "$choice" =~ ^[0-9]+$ ]] && [[ "$choice" -ge 1 ]] && [[ "$choice" -lt "$idx" ]]; then
-        local file_idx=$((choice - 1))
-        local config_file="${files[$file_idx]}"
-        parse_config "$config_file"
-        generate_header "file: $(basename "$config_file")" > "$HAL_CONFIG"
-        echo -e "${GREEN}✓ Loaded: $config_file${NC}"
-    else
-        read -rp "  Enter config file path: " custom_path
-        if [[ -f "$custom_path" ]]; then
-            parse_config "$custom_path"
-            generate_header "file: $custom_path" > "$HAL_CONFIG"
-            echo -e "${GREEN}✓ Loaded: $custom_path${NC}"
+case "${1:-help}" in
+    menu|tui)
+        if [[ -x "$(command -v dialog 2>/dev/null)" ]]; then
+            tui_main_loop
         else
-            echo -e "${RED}Error: File not found${NC}"
-            wait_for_key
-            return
+            echo -e "${RED}Error: 'dialog' is required for TUI mode but not installed.${NC}"
+            echo "Install with: sudo apt install dialog"
+            exit 1
         fi
-    fi
-    
-    echo ""
-    show_current_config
-    wait_for_key
-}
-
-menu_custom() {
-    local platform="$1"
-    
-    # Initialize with platform defaults
-    if [[ "$platform" == "8051" ]]; then
-        for key in "${CONFIG_KEYS[@]}"; do
-            CONFIG_VALUES["$key"]="${PLATFORM_DEFAULTS_8051[$key]:-${CONFIG_DEFAULTS[$key]}}"
-        done
-    else
-        for key in "${CONFIG_KEYS[@]}"; do
-            CONFIG_VALUES["$key"]="${PLATFORM_DEFAULTS_STM32[$key]:-${CONFIG_DEFAULTS[$key]}}"
-        done
-    fi
-    
-    while true; do
-        clear_screen
-        print_header
-        echo -e "${BOLD}Custom Configuration - ${platform^^}${NC}"
-        echo -e "${BLUE}─────────────────────────────────────────${NC}"
-        echo ""
-        
-        # Display numbered list
-        local idx=1
-        local -a key_list=()
-        for key in "${CONFIG_KEYS[@]}"; do
-            key_list+=("$key")
-            local val="${CONFIG_VALUES[$key]}"
-            local desc="${CONFIG_DESC[$key]}"
-            local display_val="$val"
-            if [[ "$key" == HAL_USE_* ]]; then
-                if [[ "$val" == "1" ]]; then
-                    display_val="${GREEN}ON${NC}"
-                else
-                    display_val="${RED}OFF${NC}"
-                fi
-            fi
-            printf "  ${CYAN}%2d)${NC} %-25s = %-8s %s\n" "$idx" "$key" "$display_val" "$desc"
-            ((idx++))
-        done
-        
-        echo ""
-        echo -e "${BLUE}─────────────────────────────────────────${NC}"
-        echo -e "  ${CYAN}a)${NC} Apply & Save"
-        echo -e "  ${CYAN}b)${NC} Back to ${platform} Menu"
-        echo ""
-        read -rp "  Select option to edit [1-$((idx-1))], 'a' to apply, 'b' to back: " choice
-        
-        if [[ "$choice" == "a" || "$choice" == "A" ]]; then
-            generate_header "custom ($platform)" > "$HAL_CONFIG"
-            clear_screen
-            print_header
-            echo -e "${GREEN}✓ Configuration Saved!${NC}"
-            echo -e "${GREEN}✓ Generated: $HAL_CONFIG${NC}"
-            echo ""
-            show_current_config
-            wait_for_key
-            return
-        elif [[ "$choice" == "b" || "$choice" == "B" ]]; then
-            return
-        elif [[ "$choice" =~ ^[0-9]+$ ]] && [[ "$choice" -ge 1 ]] && [[ "$choice" -lt "$idx" ]]; then
-            local key_idx=$((choice - 1))
-            local key="${key_list[$key_idx]}"
-            local current="${CONFIG_VALUES[$key]}"
-            
-            echo ""
-            echo -e "${YELLOW}Editing: ${CYAN}$key${NC} (${CONFIG_DESC[$key]})${NC}"
-            echo -e "  Current value: ${BOLD}$current${NC}"
-            
-            if [[ "$key" == HAL_USE_* ]]; then
-                read -rp "  New value (0=OFF, 1=ON): " new_val
-                if [[ "$new_val" == "0" || "$new_val" == "1" ]]; then
-                    CONFIG_VALUES["$key"]="$new_val"
-                else
-                    echo -e "${RED}Invalid value, must be 0 or 1${NC}"
-                    sleep 1
-                fi
-            else
-                read -rp "  New value: " new_val
-                if [[ -n "$new_val" ]]; then
-                    CONFIG_VALUES["$key"]="$new_val"
-                fi
-            fi
-        else
-            echo -e "${RED}Invalid choice${NC}"
-            sleep 1
-        fi
-    done
-}
-
-cmd_menu() {
-    clear_screen
-    menu_platform_select
-}
-
-# Main
-case "${1:-menu}" in
-    menu)
-        cmd_menu
         ;;
     list)
-        print_header
         echo -e "${GREEN}Available presets:${NC}"
         echo ""
         for conf in "$CONFIGS_DIR"/*.conf; do
@@ -677,9 +651,8 @@ case "${1:-menu}" in
         cmd_diff "${2:-}" "${3:-}"
         ;;
     help|--help|-h)
-        print_header
         echo "Usage:"
-        echo "  $0                               - Interactive menu (default)"
+        echo "  $0                               - TUI menu (default, requires dialog)"
         echo "  $0 list                          - List available presets"
         echo "  $0 apply <preset>                - Apply a preset config"
         echo "  $0 apply -f <config_file>        - Apply custom config file"
@@ -688,7 +661,7 @@ case "${1:-menu}" in
         echo "  $0 diff <preset1> <preset2>      - Compare two presets"
         echo ""
         echo "Examples:"
-        echo "  $0                               # Open interactive menu"
+        echo "  $0                               # Open TUI menu"
         echo "  $0 apply 8051_minimal            # Apply 8051 minimal config"
         echo "  $0 apply stm32_full              # Apply STM32 full config"
         echo "  $0 apply -f my_config.conf       # Use custom config"
