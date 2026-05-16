@@ -352,11 +352,13 @@ include/hal/
 ├── hal_gpio.h         # GPIO 操作宏
 ├── hal_sdcc_8051.h    # SDCC 8051 参考实现
 ├── hal_keil_8051.h    # Keil C51 参考实现
+├── hal_iar_8051.h     # IAR 8051 参考实现
 ├── hal_stm32.h        # STM32 (Cortex-M) 参考实现
 └── hal_host.h         # Host/x86 测试实现
 
 src/hal/
 ├── context_sdcc_8051.c # SDCC 8051 上下文切换实现
+├── context_iar_8051.c  # IAR 8051 上下文切换实现
 └── context_stm32.c     # STM32 (Cortex-M) PendSV 上下文切换
 ```
 

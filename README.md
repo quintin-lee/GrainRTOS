@@ -162,7 +162,7 @@ void task1(void) {
 |------|--------|------|-----------|------|
 | STC89C52RC | SDCC | 8051 | Timer0 ISR | ✅ 已实现 |
 | STC89C52RC | Keil C51 | 8051 | Timer0 ISR | ✅ 模板已提供 |
-| STC89C52RC | IAR 8051 | 8051 | Timer0 ISR | 待实现 |
+| STC89C52RC | IAR 8051 | 8051 | Timer0 ISR | ✅ 已实现 |
 | STM32F103 | ARM GCC | Cortex-M | PendSV | ✅ 已实现 |
 | Host (x86) | GCC | x86_64 | N/A | ✅ 测试用 |
 

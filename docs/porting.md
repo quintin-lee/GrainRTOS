@@ -282,6 +282,58 @@ Keil 与 SDCC 语法略有不同：
 #define HAL_INTERRUPT   interrupt
 ```
 
+### IAR 8051 移植
+
+IAR Embedded Workbench for 8051 使用不同的内联汇编语法：
+
+```c
+// hal_iar_8051.h
+#define HAL_CODE        __code
+#define HAL_XDATA       __xdata
+#define HAL_IDATA       __idata
+#define HAL_DATA        __data
+#define HAL_BIT_TYPE    __bit
+#define HAL_INTERRUPT   __interrupt
+
+// 临界区使用 IAR intrinsic 函数
+#include <intrinsics.h>
+#define HAL_ENTER_CRITICAL()  __disable_interrupt()
+#define HAL_EXIT_CRITICAL()   __enable_interrupt()
+```
+
+**上下文切换实现 (`src/hal/context_iar_8051.c`):**
+
+IAR 使用 `#pragma asm` / `#pragma endasm` 进行内联汇编：
+
+```c
+void hal_context_save(void) {
+    #pragma asm
+        push acc
+        push b
+        push psw
+        push dpl
+        push dph
+        push ar0
+        push ar1
+        push ar2
+        push ar3
+        push ar4
+        push ar5
+        push ar6
+        push ar7
+    #pragma endasm
+}
+```
+
+**IAR 项目配置步骤:**
+
+1. 打开 IAR Embedded Workbench for 8051
+2. 创建新项目，添加 `src/` 目录下的源文件
+3. 添加包含路径: `include/`, `include/rtos/`, `include/hal/`
+4. 在预处理器定义中添加 `__IAR__`
+5. 使用目标 MCU 的 IAR 链接器脚本
+6. 确保包含 `src/hal/context_iar_8051.c` (而非 SDCC 版本)
+
 ## 验证移植
 
 1. 编译通过: `pio run`
