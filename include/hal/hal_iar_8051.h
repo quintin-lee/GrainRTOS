@@ -1,72 +1,145 @@
+/**
+ * @file hal_iar_8051.h
+ * @brief IAR 8051 平台硬件抽象层
+ * 
+ * 为 IAR 8051 编译器提供硬件抽象。
+ * 
+ * @par 支持芯片:
+ * - STC89C52RC
+ * - AT89C52
+ * - 其他兼容 8052 的芯片
+ * 
+ * @par 特性:
+ * - 使用 IAR 内联函数控制中断
+ * - 支持扩展语言模式
+ * 
+ * @author RTOS Team
+ * @date 2026
+ */
+
 #ifndef HAL_IAR_8051_H
 #define HAL_IAR_8051_H
 
-// ============================================================
-// HAL for IAR 8051 Compiler
-// ============================================================
+/**
+ * @defgroup hal_iar_keywords IAR 编译器关键字
+ * @{
+ */
 
-// ============================================================
-// Compiler Keywords
-// ============================================================
+/** @brief 代码空间修饰符（Flash/ROM） */
+#define HAL_CODE        __code
 
-#define HAL_CODE        __code          // Code space modifier
-#define HAL_XDATA       __xdata         // External RAM modifier
-#define HAL_IDATA       __idata         // Internal RAM modifier
-#define HAL_DATA        __data          // Direct RAM modifier
-#define HAL_BIT_TYPE    __bit           // Bit variable type
-#define HAL_INTERRUPT   __interrupt     // Interrupt function modifier
-#define HAL_NAKED       // IAR doesn't have naked attribute, use pragma
+/** @brief 外部 RAM 修饰符（XDATA 空间） */
+#define HAL_XDATA       __xdata
 
-// ============================================================
-// Memory Sizes (example: STC89C52RC)
-// ============================================================
+/** @brief 内部 RAM 修饰符（高 128 字节） */
+#define HAL_IDATA       __idata
 
-#define HAL_RAM_SIZE    256             // Internal RAM
-#define HAL_XRAM_SIZE   512             // External RAM
-#define HAL_FLASH_SIZE  8192            // Flash size
+/** @brief 直接寻址 RAM 修饰符（低 128 字节） */
+#define HAL_DATA        __data
 
-// ============================================================
-// Critical Sections
-// ============================================================
+/** @brief 位变量类型 */
+#define HAL_BIT_TYPE    __bit
 
-// IAR 8051 intrinsic for interrupt control
+/** @brief 中断函数修饰符 */
+#define HAL_INTERRUPT   __interrupt
+
+/** @brief 无裸函数属性（IAR 使用 pragma 代替） */
+#define HAL_NAKED
+
+/** @} */
+
+/**
+ * @defgroup hal_iar_memory 内存大小定义
+ * @{
+ */
+
+/** @brief 内部 RAM 大小（字节） */
+#define HAL_RAM_SIZE    256
+
+/** @brief 外部 RAM 大小（字节） */
+#define HAL_XRAM_SIZE   512
+
+/** @brief Flash 程序存储器大小（字节） */
+#define HAL_FLASH_SIZE  8192
+
+/** @} */
+
+/**
+ * @defgroup hal_iar_critical 临界区宏
+ * @{
+ */
+
+/** @brief 启用 IAR 扩展语言模式 */
 #pragma language=extended
+
+/** @brief 包含 IAR 内联函数头文件 */
 #include <intrinsics.h>
 
+/** @brief 进入临界区（使用 IAR 内联函数关闭中断） */
 #define HAL_ENTER_CRITICAL()  do { __disable_interrupt(); } while(0)
+
+/** @brief 退出临界区（使用 IAR 内联函数恢复中断） */
 #define HAL_EXIT_CRITICAL()   do { __enable_interrupt(); } while(0)
 
-// ============================================================
-// Timer Configuration
-// ============================================================
+/** @} */
 
+/**
+ * @defgroup hal_iar_timer Timer0 配置
+ * @{
+ */
+
+/** @brief Timer0 重载值计算（16 位模式） */
 #define HAL_TIMER0_RELOAD()  (65536UL - (HAL_FOSC / 12UL / HAL_TICK_HZ))
+
+/** @brief Timer0 高字节重载值 */
 #define HAL_TIMER0_HIGH()    ((hal_u8)(HAL_TIMER0_RELOAD() >> 8))
+
+/** @brief Timer0 低字节重载值 */
 #define HAL_TIMER0_LOW()     ((hal_u8)(HAL_TIMER0_RELOAD() & 0xFF))
 
-// ============================================================
-// GPIO
-// ============================================================
+/** @} */
 
+/**
+ * @defgroup hal_iar_gpio GPIO 宏
+ * @{
+ */
+
+/** @brief 设置端口值 */
 #define HAL_PORT_SET(port, val)  (port = (val))
+
+/** @brief 读取端口值 */
 #define HAL_PORT_READ(port)      (port)
 
-// ============================================================
-// Watchdog
-// ============================================================
+/** @} */
 
+/**
+ * @defgroup hal_iar_wdt 看门狗宏
+ * @{
+ */
+
+/** @brief 喂看门狗（空操作） */
 #define HAL_WDT_FEED()  ((void)0)
 
-// ============================================================
-// Power Management
-// ============================================================
+/** @} */
 
+/**
+ * @defgroup hal_iar_power 电源管理
+ * @{
+ */
+
+/** @brief 进入空闲模式（设置 PCON.0） */
 #define HAL_ENTER_IDLE()  (PCON |= 0x01)
 
-// ============================================================
-// ISR Vector
-// ============================================================
+/** @} */
 
+/**
+ * @defgroup hal_iar_isr 中断向量定义
+ * @{
+ */
+
+/** @brief Timer0 中断向量号 */
 #define HAL_ISR_TIMER0  1
 
-#endif
+/** @} */
+
+#endif /* HAL_IAR_8051_H */

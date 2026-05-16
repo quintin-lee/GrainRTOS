@@ -1,6 +1,9 @@
 # PlatformIO build artifacts
 .pio
 
+# Generated documentation
+docs/api/
+
 # IDE caches
 .cache/
 compile_commands.json

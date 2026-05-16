@@ -1,69 +1,138 @@
+/**
+ * @file hal_keil_8051.h
+ * @brief Keil C51 平台硬件抽象层
+ * 
+ * 为 Keil C51 编译器下的 8051 架构提供硬件抽象。
+ * 
+ * @par 支持芯片:
+ * - STC89C52RC
+ * - AT89C52
+ * - 其他兼容 8052 的芯片
+ * 
+ * @par 与 SDCC 差异:
+ * - 内存修饰符语法不同（code vs __code）
+ * - 中断修饰符不同（interrupt vs __interrupt）
+ * 
+ * @author RTOS Team
+ * @date 2026
+ */
+
 #ifndef HAL_KEIL_8051_H
 #define HAL_KEIL_8051_H
 
-// ============================================================
-// HAL for Keil C51 Architecture
-// ============================================================
-
 #include <reg52.h>
 
-// ============================================================
-// Compiler-specific keywords
-// ============================================================
+/**
+ * @defgroup hal_keil_keywords Keil C51 编译器关键字
+ * @{
+ */
 
+/** @brief 代码空间修饰符（Flash/ROM） */
 #define HAL_CODE        code
+
+/** @brief 外部 RAM 修饰符（XDATA 空间） */
 #define HAL_XDATA       xdata
+
+/** @brief 内部 RAM 修饰符（高 128 字节） */
 #define HAL_IDATA       idata
+
+/** @brief 直接寻址 RAM 修饰符（低 128 字节） */
 #define HAL_DATA        data
+
+/** @brief 位变量类型 */
 #define HAL_BIT_TYPE    bit
+
+/** @brief 中断函数修饰符 */
 #define HAL_INTERRUPT   interrupt
 
-// ============================================================
-// Memory size definitions
-// ============================================================
+/** @} */
 
+/**
+ * @defgroup hal_keil_memory 内存大小定义
+ * @{
+ */
+
+/** @brief 内部 RAM 大小（字节） */
 #define HAL_RAM_SIZE    256
+
+/** @brief 外部 RAM 大小（字节） */
 #define HAL_XRAM_SIZE   512
+
+/** @brief Flash 程序存储器大小（字节） */
 #define HAL_FLASH_SIZE  8192
 
-// ============================================================
-// Critical section macros
-// ============================================================
+/** @} */
 
+/**
+ * @defgroup hal_keil_critical 临界区宏
+ * @{
+ */
+
+/** @brief 进入临界区（关闭全局中断） */
 #define HAL_ENTER_CRITICAL()  do { EA = 0; } while(0)
+
+/** @brief 退出临界区（恢复全局中断） */
 #define HAL_EXIT_CRITICAL()   do { EA = 1; } while(0)
 
-// ============================================================
-// Timer0 configuration
-// ============================================================
+/** @} */
 
+/**
+ * @defgroup hal_keil_timer Timer0 配置
+ * @{
+ */
+
+/** @brief Timer0 重载值计算（16 位模式） */
 #define HAL_TIMER0_RELOAD()  (65536UL - (HAL_FOSC / 12UL / HAL_TICK_HZ))
+
+/** @brief Timer0 高字节重载值 */
 #define HAL_TIMER0_HIGH()    ((unsigned char)(HAL_TIMER0_RELOAD() >> 8))
+
+/** @brief Timer0 低字节重载值 */
 #define HAL_TIMER0_LOW()     ((unsigned char)(HAL_TIMER0_RELOAD() & 0xFF))
 
-// ============================================================
-// GPIO macros
-// ============================================================
+/** @} */
 
+/**
+ * @defgroup hal_keil_gpio GPIO 宏
+ * @{
+ */
+
+/** @brief 设置端口值 */
 #define HAL_PORT_SET(port, val)  (port = (val))
+
+/** @brief 读取端口值 */
 #define HAL_PORT_READ(port)      (port)
 
-// ============================================================
-// Watchdog macro
-// ============================================================
+/** @} */
 
+/**
+ * @defgroup hal_keil_wdt 看门狗宏
+ * @{
+ */
+
+/** @brief 喂看门狗（空操作） */
 #define HAL_WDT_FEED()  ((void)0)
 
-// ============================================================
-// Power management
-// ============================================================
+/** @} */
 
+/**
+ * @defgroup hal_keil_power 电源管理
+ * @{
+ */
+
+/** @brief 进入空闲模式（设置 PCON.0） */
 #define HAL_ENTER_IDLE()  (PCON |= 0x01)
 
-// ============================================================
-// Interrupt vector definitions
-// ============================================================
+/** @} */
 
+/**
+ * @defgroup hal_keil_isr 中断向量定义
+ * @{
+ */
+
+/** @brief Timer0 中断向量号 */
 #define HAL_ISR_TIMER0  1
 
-#endif
+/** @} */
+
+#endif /* HAL_KEIL_8051_H */

@@ -10,6 +10,14 @@
  * 2. 其他任务或 ISR 调用 event_group_set() 设置标志
  * 3. 如果等待条件满足，唤醒等待的任务
  * 4. 被唤醒的任务清除已满足的标志（自动清除模式）
+ * 
+ * @par 使用场景:
+ * - 多条件同步（等待多个事件同时发生）
+ * - 中断通知任务（ISR 设置标志，任务等待处理）
+ * - 状态机事件驱动
+ * 
+ * @author RTOS Team
+ * @date 2026
  */
 
 #include "kernel.h"
@@ -19,6 +27,8 @@
  * @brief 初始化事件标志组
  * 
  * 将所有标志位清零。
+ * 
+ * @param eg  事件标志组指针
  */
 void event_group_init(event_group_t HAL_XDATA * eg) {
     eg->flags = 0;
@@ -29,6 +39,15 @@ void event_group_init(event_group_t HAL_XDATA * eg) {
  * 
  * 将指定标志位置 1，并检查是否有等待的任务条件已满足。
  * 如果满足，唤醒任务并清除已使用的标志。
+ * 
+ * @param eg     事件标志组指针
+ * @param flags  要设置的标志位掩码
+ * 
+ * @par 处理流程:
+ * 1. 设置标志位：eg->flags |= flags
+ * 2. 遍历任务表查找等待该事件组的任务
+ * 3. 根据等待模式（ANY/ALL）判断条件是否满足
+ * 4. 如果满足，清除已使用的标志，唤醒任务
  * 
  * @note 可在中断服务例程中调用
  */
@@ -59,7 +78,12 @@ void event_group_set(event_group_t HAL_XDATA * eg, hal_u8 flags) {
 /**
  * @brief 清除事件标志
  * 
- * 将指定标志位清 0。
+ * 将指定的标志位清 0。
+ * 
+ * @param eg     事件标志组指针
+ * @param flags  要清除的标志位掩码
+ * 
+ * @note 在临界区内执行
  */
 void event_group_clear(event_group_t HAL_XDATA * eg, hal_u8 flags) {
     ENTER_CRITICAL();
@@ -73,7 +97,24 @@ void event_group_clear(event_group_t HAL_XDATA * eg, hal_u8 flags) {
  * 检查条件是否已满足，如果满足立即返回；
  * 否则当前任务进入等待态，直到条件满足或被其他事件唤醒。
  * 
+ * @param eg        事件标志组指针
+ * @param flags     期望等待的标志位掩码
+ * @param wait_all  等待模式：EVENT_WAIT_ANY 或 EVENT_WAIT_ALL
  * @return 满足的标志位掩码
+ * 
+ * @par 行为:
+ * - 如果条件已满足，清除标志并立即返回
+ * - 否则设置等待条件，进入等待态，触发调度
+ * - 被唤醒后返回实际满足的标志
+ * 
+ * @par 示例:
+ * @code
+ * // 等待事件 1 或 事件 2 发生
+ * event_group_wait(&eg, 0x03, EVENT_WAIT_ANY);
+ * 
+ * // 等待事件 1 和 事件 2 同时发生
+ * event_group_wait(&eg, 0x03, EVENT_WAIT_ALL);
+ * @endcode
  */
 hal_u8 event_group_wait(event_group_t HAL_XDATA * eg, hal_u8 flags, hal_u8 wait_all) {
     hal_u8 set_flags;
@@ -108,7 +149,16 @@ hal_u8 event_group_wait(event_group_t HAL_XDATA * eg, hal_u8 flags, hal_u8 wait_
  * 与 event_group_wait() 类似，但增加超时机制。
  * 超时后任务自动转为就绪态。
  * 
+ * @param eg            事件标志组指针
+ * @param flags         期望等待的标志位掩码
+ * @param wait_all      等待模式：EVENT_WAIT_ANY 或 EVENT_WAIT_ALL
+ * @param timeout_ticks 超时时间（tick 数）
  * @return WAIT_OK=事件满足, WAIT_TIMEOUT=超时
+ * 
+ * @par 超时处理:
+ * - 设置 delay_ticks = timeout_ticks
+ * - 超时后 wait_eg 仍指向 eg，delay_ticks 为 0
+ * - 返回 WAIT_TIMEOUT
  */
 hal_u8 event_group_wait_timeout(event_group_t HAL_XDATA * eg, hal_u8 flags, hal_u8 wait_all, hal_tick_t timeout_ticks) {
     hal_u8 set_flags;
