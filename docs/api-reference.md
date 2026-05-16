@@ -1,4 +1,4 @@
-# MiniRTOS API 参考手册
+# API 参考手册
 
 ## 目录
 
@@ -11,6 +11,7 @@
 - [事件标志组](#事件标志组)
 - [信号量](#信号量)
 - [工具函数](#工具函数)
+- [常量定义](#常量定义)
 
 ---
 
@@ -33,10 +34,10 @@ void kernel_init(void);
 ### task_create
 
 ```c
-unsigned char task_create(
+hal_task_id_t task_create(
     task_func_t task_func,
-    unsigned char priority,
-    unsigned int stack_size
+    hal_priority_t priority,
+    hal_size_t stack_size
 );
 ```
 
@@ -45,15 +46,15 @@ unsigned char task_create(
 | 参数 | 说明 |
 |------|------|
 | task_func | 任务函数指针 |
-| priority | 优先级 (PRIORITY_HIGH=0, PRIORITY_NORMAL=1, PRIORITY_LOW=2, PRIORITY_IDLE=3) |
+| priority | 优先级 (HAL_PRIORITY_HIGH=1, HAL_PRIORITY_NORMAL=2, HAL_PRIORITY_LOW=3, HAL_PRIORITY_IDLE=4) |
 | stack_size | 栈大小 (字节) |
 
-**返回值:** 任务 ID (0~MAX_TASKS-1)，失败返回 0xFF (无空闲槽) 或 0xFE (内存不足)
+**返回值:** 任务 ID (0~MAX_TASKS-1)，失败返回 HAL_TASK_ID_INVALID
 
 ### task_suspend
 
 ```c
-void task_suspend(unsigned char task_id);
+void task_suspend(hal_task_id_t task_id);
 ```
 
 挂起指定任务。挂起的任务不会被调度。
@@ -61,7 +62,7 @@ void task_suspend(unsigned char task_id);
 ### task_resume
 
 ```c
-void task_resume(unsigned char task_id);
+void task_resume(hal_task_id_t task_id);
 ```
 
 恢复挂起的任务，状态变为 READY。
@@ -69,7 +70,7 @@ void task_resume(unsigned char task_id);
 ### task_delete
 
 ```c
-void task_delete(unsigned char task_id);
+void task_delete(hal_task_id_t task_id);
 ```
 
 删除任务并释放其栈内存。
@@ -77,7 +78,7 @@ void task_delete(unsigned char task_id);
 ### task_delay
 
 ```c
-void task_delay(unsigned char ticks);
+void task_delay(hal_tick_t ticks);
 ```
 
 当前任务延时。延时期间任务进入 WAITING 状态，让出 CPU。
@@ -97,15 +98,15 @@ void task_yield(void);
 ### task_set_priority
 
 ```c
-unsigned char task_set_priority(
-    unsigned char task_id,
-    unsigned char priority
+hal_priority_t task_set_priority(
+    hal_task_id_t task_id,
+    hal_priority_t priority
 );
 ```
 
 运行时修改任务优先级。
 
-**返回值:** 旧优先级，失败返回 0xFF
+**返回值:** 旧优先级
 
 ---
 
@@ -136,7 +137,7 @@ void start_rtos(void);
 ### get_tick_count
 
 ```c
-unsigned long get_tick_count(void);
+hal_tick_count_t get_tick_count(void);
 ```
 
 获取当前系统节拍计数器值。
@@ -146,7 +147,7 @@ unsigned long get_tick_count(void);
 ### system_ticks
 
 ```c
-extern volatile unsigned long system_ticks;
+extern volatile hal_tick_count_t system_ticks;
 ```
 
 全局系统节拍计数器，Timer0 中断中递增。
@@ -159,8 +160,8 @@ extern volatile unsigned long system_ticks;
 
 ```c
 void mem_init(
-    unsigned char __xdata * mem_pool,
-    unsigned int pool_size
+    hal_u8 HAL_XDATA * mem_pool,
+    hal_size_t pool_size
 );
 ```
 
@@ -169,17 +170,17 @@ void mem_init(
 ### mem_alloc
 
 ```c
-void * mem_alloc(unsigned int size);
+hal_ptr_t mem_alloc(hal_size_t size);
 ```
 
 从内存池分配内存 (bump allocator)。
 
-**返回值:** 分配地址，失败返回 NULL
+**返回值:** 分配地址，失败返回 HAL_NULL
 
 ### mem_free
 
 ```c
-void mem_free(void * ptr);
+void mem_free(hal_ptr_t ptr);
 ```
 
 释放内存。仅支持 LIFO 模式 (释放最后分配的块)。
@@ -192,9 +193,9 @@ void mem_free(void * ptr);
 
 ```c
 void queue_init(
-    queue_t __xdata * queue,
-    unsigned char __xdata * buffer,
-    unsigned char size
+    queue_t HAL_XDATA * queue,
+    hal_u8 HAL_XDATA * buffer,
+    hal_u8 size
 );
 ```
 
@@ -203,9 +204,9 @@ void queue_init(
 ### queue_send
 
 ```c
-unsigned char queue_send(
-    queue_t __xdata * queue,
-    unsigned char data
+hal_u8 queue_send(
+    queue_t HAL_XDATA * queue,
+    hal_u8 data
 );
 ```
 
@@ -216,9 +217,9 @@ unsigned char queue_send(
 ### queue_receive
 
 ```c
-unsigned char queue_receive(
-    queue_t __xdata * queue,
-    unsigned char * data
+hal_u8 queue_receive(
+    queue_t HAL_XDATA * queue,
+    hal_u8 * data
 );
 ```
 
@@ -229,10 +230,10 @@ unsigned char queue_receive(
 ### queue_send_timeout
 
 ```c
-unsigned char queue_send_timeout(
-    queue_t __xdata * queue,
-    unsigned char data,
-    unsigned char timeout_ticks
+hal_u8 queue_send_timeout(
+    queue_t HAL_XDATA * queue,
+    hal_u8 data,
+    hal_tick_t timeout_ticks
 );
 ```
 
@@ -241,10 +242,10 @@ unsigned char queue_send_timeout(
 ### queue_receive_timeout
 
 ```c
-unsigned char queue_receive_timeout(
-    queue_t __xdata * queue,
-    unsigned char * data,
-    unsigned char timeout_ticks
+hal_u8 queue_receive_timeout(
+    queue_t HAL_XDATA * queue,
+    hal_u8 * data,
+    hal_tick_t timeout_ticks
 );
 ```
 
@@ -253,9 +254,9 @@ unsigned char queue_receive_timeout(
 ### queue_empty / queue_full / queue_count
 
 ```c
-unsigned char queue_empty(queue_t __xdata * queue);
-unsigned char queue_full(queue_t __xdata * queue);
-unsigned char queue_count(queue_t __xdata * queue);
+hal_u8 queue_empty(queue_t HAL_XDATA * queue);
+hal_u8 queue_full(queue_t HAL_XDATA * queue);
+hal_u8 queue_count(queue_t HAL_XDATA * queue);
 ```
 
 查询队列状态。
@@ -267,7 +268,7 @@ unsigned char queue_count(queue_t __xdata * queue);
 ### event_group_init
 
 ```c
-void event_group_init(event_group_t __xdata * eg);
+void event_group_init(event_group_t HAL_XDATA * eg);
 ```
 
 初始化事件标志组，清零所有标志位。
@@ -276,8 +277,8 @@ void event_group_init(event_group_t __xdata * eg);
 
 ```c
 void event_group_set(
-    event_group_t __xdata * eg,
-    unsigned char flags
+    event_group_t HAL_XDATA * eg,
+    hal_u8 flags
 );
 ```
 
@@ -287,8 +288,8 @@ void event_group_set(
 
 ```c
 void event_group_clear(
-    event_group_t __xdata * eg,
-    unsigned char flags
+    event_group_t HAL_XDATA * eg,
+    hal_u8 flags
 );
 ```
 
@@ -297,10 +298,10 @@ void event_group_clear(
 ### event_group_wait
 
 ```c
-unsigned char event_group_wait(
-    event_group_t __xdata * eg,
-    unsigned char flags,
-    unsigned char wait_all
+hal_u8 event_group_wait(
+    event_group_t HAL_XDATA * eg,
+    hal_u8 flags,
+    hal_u8 wait_all
 );
 ```
 
@@ -316,11 +317,11 @@ unsigned char event_group_wait(
 ### event_group_wait_timeout
 
 ```c
-unsigned char event_group_wait_timeout(
-    event_group_t __xdata * eg,
-    unsigned char flags,
-    unsigned char wait_all,
-    unsigned char timeout_ticks
+hal_u8 event_group_wait_timeout(
+    event_group_t HAL_XDATA * eg,
+    hal_u8 flags,
+    hal_u8 wait_all,
+    hal_tick_t timeout_ticks
 );
 ```
 
@@ -336,9 +337,9 @@ unsigned char event_group_wait_timeout(
 
 ```c
 void sem_init(
-    semaphore_t __xdata * sem,
-    unsigned char initial,
-    unsigned char max
+    semaphore_t HAL_XDATA * sem,
+    hal_u8 initial,
+    hal_u8 max
 );
 ```
 
@@ -347,7 +348,7 @@ void sem_init(
 ### sem_take
 
 ```c
-unsigned char sem_take(semaphore_t __xdata * sem);
+hal_u8 sem_take(semaphore_t HAL_XDATA * sem);
 ```
 
 获取信号量 (计数减 1)。
@@ -357,7 +358,7 @@ unsigned char sem_take(semaphore_t __xdata * sem);
 ### sem_give
 
 ```c
-unsigned char sem_give(semaphore_t __xdata * sem);
+hal_u8 sem_give(semaphore_t HAL_XDATA * sem);
 ```
 
 释放信号量 (计数加 1)。
@@ -367,9 +368,9 @@ unsigned char sem_give(semaphore_t __xdata * sem);
 ### sem_take_timeout
 
 ```c
-unsigned char sem_take_timeout(
-    semaphore_t __xdata * sem,
-    unsigned char timeout_ticks
+hal_u8 sem_take_timeout(
+    semaphore_t HAL_XDATA * sem,
+    hal_tick_t timeout_ticks
 );
 ```
 
@@ -378,7 +379,7 @@ unsigned char sem_take_timeout(
 ### sem_count
 
 ```c
-unsigned char sem_count(semaphore_t __xdata * sem);
+hal_u8 sem_count(semaphore_t HAL_XDATA * sem);
 ```
 
 获取当前信号量计数值。
@@ -390,7 +391,7 @@ unsigned char sem_count(semaphore_t __xdata * sem);
 ### get_task_state
 
 ```c
-unsigned char get_task_state(unsigned char task_id);
+hal_u8 get_task_state(hal_task_id_t task_id);
 ```
 
 获取任务当前状态。
@@ -398,7 +399,7 @@ unsigned char get_task_state(unsigned char task_id);
 ### get_num_tasks
 
 ```c
-unsigned char get_num_tasks(void);
+hal_u8 get_num_tasks(void);
 ```
 
 获取已创建的任务数量。
@@ -421,10 +422,11 @@ unsigned char get_num_tasks(void);
 
 | 常量 | 值 | 说明 |
 |------|-----|------|
-| PRIORITY_HIGH | 0 | 最高优先级 |
-| PRIORITY_NORMAL | 1 | 普通优先级 |
-| PRIORITY_LOW | 2 | 低优先级 |
-| PRIORITY_IDLE | 3 | 空闲优先级 |
+| HAL_PRIORITY_HIGHEST | 0 | 最高优先级 |
+| HAL_PRIORITY_HIGH | 1 | 高优先级 |
+| HAL_PRIORITY_NORMAL | 2 | 普通优先级 |
+| HAL_PRIORITY_LOW | 3 | 低优先级 |
+| HAL_PRIORITY_IDLE | 4 | 空闲优先级 |
 
 ### 事件等待模式
 
@@ -437,6 +439,18 @@ unsigned char get_num_tasks(void);
 
 | 常量 | 值 | 说明 |
 |------|-----|------|
-| WAIT_OK | 0 | 等待成功 |
-| WAIT_TIMEOUT | 1 | 等待超时 |
-| WAIT_DELETED | 2 | 等待对象被删除 |
+| WAIT_OK | HAL_OK | 等待成功 |
+| WAIT_TIMEOUT | HAL_TIMEOUT | 等待超时 |
+| WAIT_DELETED | HAL_NO_DATA | 等待对象被删除 |
+
+### HAL 状态码
+
+| 常量 | 值 | 说明 |
+|------|-----|------|
+| HAL_OK | 0x00 | 操作成功 |
+| HAL_ERROR | 0x01 | 操作失败 |
+| HAL_BUSY | 0x02 | 资源忙 |
+| HAL_TIMEOUT | 0x03 | 超时 |
+| HAL_NO_DATA | 0x04 | 无数据 |
+| HAL_INVALID_PARAM | 0x05 | 无效参数 |
+| HAL_NO_MEMORY | 0x06 | 内存不足 |

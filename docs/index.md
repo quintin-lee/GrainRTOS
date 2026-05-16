@@ -1,0 +1,55 @@
+# MiniRTOS 文档
+
+## 文档索引
+
+| 文档 | 说明 |
+|------|------|
+| [快速开始](quick-start.md) | 环境搭建、构建、运行示例 |
+| [架构设计](architecture.md) | 系统架构、模块设计、内存布局 |
+| [API 参考](api-reference.md) | 完整的 API 函数参考 |
+| [移植指南](porting.md) | 移植到新芯片/编译器的指南 |
+
+## 项目结构
+
+```
+├── include/
+│   ├── rtos.h              # 伞形头文件（应用层入口）
+│   ├── rtos/               # RTOS 模块头文件
+│   │   ├── kernel.h        # 核心内核
+│   │   ├── timer.h         # 系统节拍
+│   │   ├── memory.h        # 内存管理
+│   │   ├── queue.h         # 消息队列
+│   │   ├── event.h         # 事件标志组
+│   │   └── semaphore.h     # 信号量
+│   └── hal/                # 硬件抽象层
+│       ├── hal.h           # HAL 主接口
+│       ├── hal_config.h    # 集中配置
+│       ├── hal_types.h     # 统一类型定义
+│       ├── hal_sdcc_8051.h # SDCC 实现
+│       └── hal_keil_8051.h # Keil 实现
+├── src/
+│   ├── main.c              # 应用入口
+│   └── rtos/               # RTOS 模块实现
+│       ├── kernel.c
+│       ├── timer.c
+│       ├── memory.c
+│       ├── queue.c
+│       ├── event.c
+│       └── semaphore.c
+├── scripts/
+│   ├── build_and_simulate.sh   # 构建+模拟
+│   ├── verify_simulation.sh    # 模拟验证
+│   └── verify_task_switch.sh   # 任务切换验证
+├── docs/                   # 文档
+├── examples/               # 示例代码
+├── lib/                    # 外部库
+├── test/                   # 测试代码
+└── platformio.ini          # 构建配置
+```
+
+## 快速导航
+
+- **新用户**: 从 [快速开始](quick-start.md) 开始
+- **开发者**: 阅读 [架构设计](architecture.md) 了解系统
+- **API 查询**: 查阅 [API 参考](api-reference.md)
+- **移植工作**: 参考 [移植指南](porting.md)

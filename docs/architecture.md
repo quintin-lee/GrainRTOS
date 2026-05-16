@@ -1,15 +1,15 @@
-# 架构设计文档
+# 架构设计
 
 ## 1. 概述
 
-MiniRTOS 是为 8051 微控制器设计的协作式多任务内核，在资源极度受限的环境下提供任务调度、任务间同步通信和事件驱动能力。
+MiniRTOS 是为 8051 微控制器设计的协作式多任务内核，通过硬件抽象层 (HAL) 实现跨平台移植。
 
 ### 设计目标
 
-- **最小资源占用** — 适配 8051 的片上 RAM 和外扩 RAM 限制
+- **最小资源占用** — 适配 8051 的 RAM/Flash 限制
 - **确定性调度** — 固定优先级的可预期调度行为
-- **模块化** — 内核、内存管理、通信、事件机制彼此独立
-- **可移植性** — 通过 HAL 层支持多编译器/芯片
+- **模块化** — 内核、内存、通信、事件机制彼此独立
+- **可移植性** — HAL 层支持多编译器/芯片
 
 ---
 
@@ -18,7 +18,7 @@ MiniRTOS 是为 8051 微控制器设计的协作式多任务内核，在资源�
 ```
 ┌─────────────────────────────────────────────┐
 │               Application Layer              │
-│         (main.c, examples/basic_usage.c)     │
+│         (main.c, examples/*.c)               │
 ├─────────────────────────────────────────────┤
 │              RTOS Modules                    │
 │  ┌──────────┐  ┌──────────┐  ┌───────────┐  │
@@ -32,8 +32,8 @@ MiniRTOS 是为 8051 微控制器设计的协作式多任务内核，在资源�
 ├─────────────────────────────────────────────┤
 │            Hardware Abstraction Layer        │
 │  ┌────────────┐  ┌────────────┐  ┌───────┐  │
-│  │ hal_config │  │ hal_sdcc   │  │ hal_  │  │
-│  │            │  │ _8051      │  │ keil  │  │
+│  │ hal_config │  │ hal_types  │  │ hal_  │  │
+│  │            │  │            │  │ sdcc  │  │
 │  └────────────┘  └────────────┘  └───────┘  │
 ├─────────────────────────────────────────────┤
 │            STC89C52RC Hardware               │
@@ -51,15 +51,15 @@ MiniRTOS 是为 8051 微控制器设计的协作式多任务内核，在资源�
 
 ```c
 typedef struct {
-    unsigned char id;                      // 任务 ID
-    unsigned char state;                   // 任务状态
-    unsigned char priority;                // 优先级
-    unsigned char delay_ticks;             // 延时计数
+    hal_task_id_t id;                      // 任务 ID
+    hal_u8 state;                          // 任务状态
+    hal_priority_t priority;               // 优先级
+    hal_tick_t delay_ticks;                // 延时计数
     event_group_t HAL_XDATA * wait_eg;     // 等待的事件组
-    unsigned char wait_eg_flags;           // 等待的掩码
-    unsigned char wait_eg_mode;            // 等待模式
-    unsigned char HAL_XDATA * stack_ptr;   // 栈指针
-    unsigned int stack_size;               // 栈大小
+    hal_u8 wait_eg_flags;                  // 等待的掩码
+    hal_u8 wait_eg_mode;                   // 等待模式
+    hal_u8 HAL_XDATA * stack_ptr;          // 栈指针
+    hal_size_t stack_size;                 // 栈大小
     task_func_t task_func;                 // 任务函数入口
 } tcb_t;                                   // 15 字节
 ```
@@ -155,15 +155,15 @@ ISR 流程：
 ```
 初始 (空):
   front=0, rear=0, count=0
-  [ ][ ][ ][ ][ ][ ][ ][ ]
+  [ ][ ][ ][ ]
 
 发送 3 个数据:
   front=0, rear=3, count=3
-  [A][B][C][ ][ ][ ][ ][ ]
+  [A][B][C][ ]
 
 接收 2 个数据:
   front=2, rear=3, count=1
-  [A][B][C][ ][ ][ ][ ][ ]
+  [A][B][C][ ]
         ▲front
 ```
 
@@ -193,42 +193,20 @@ event_group_set(eg, FLAG_A):
 
 ---
 
-## 4. 内存布局
+## 4. HAL 层设计
+
+### 4.1 目录结构
 
 ```
-+-------------------+ 0x0000 (xdata)
-|   内存池 (64B)     |   mem_pool
-+-------------------+
-| 任务1 栈 (32B)     |   task1_stack
-+-------------------+
-| 任务2 栈 (32B)     |   task2_stack
-+-------------------+
-| 任务3 栈 (32B)     |   task3_stack
-+-------------------+
-| 任务4 栈 (32B)     |   task4_stack
-+-------------------+
-| 消息队列缓冲 (4B)  |   queue_buffer
-+-------------------+
-|      空闲          |
-+-------------------+ 0x0200 (xdata end)
+include/hal/
+├── hal.h              # HAL 主入口（自动检测编译器）
+├── hal_config.h       # 集中配置
+├── hal_types.h        # 统一类型定义
+├── hal_sdcc_8051.h    # SDCC 8051 参考实现
+└── hal_keil_8051.h    # Keil C51 参考实现
 ```
 
-**xdata 使用统计:**
-
-| 项目 | 大小 |
-|------|------|
-| task_table (4 × 15B) | 60B |
-| memory_pool | 64B |
-| queue_buffer | 4B |
-| 任务栈 (4 × 32B) | 128B |
-| 全局变量 | ~10B |
-| **合计** | **~266B / 512B** |
-
----
-
-## 5. HAL 层设计
-
-### 5.1 自动编译器检测
+### 4.2 自动编译器检测
 
 ```c
 #if defined(__SDCC) || defined(SDCC)
@@ -240,11 +218,12 @@ event_group_set(eg, FLAG_A):
 #endif
 ```
 
-### 5.2 抽象内容
+### 4.3 抽象内容
 
 | 抽象项 | 宏/函数 | 说明 |
 |--------|---------|------|
 | 编译器关键字 | HAL_XDATA, HAL_CODE | 内存空间修饰符 |
+| 类型定义 | hal_u8, hal_u16, hal_u32 | 统一整数类型 |
 | 临界区 | HAL_ENTER_CRITICAL() | 中断开关 |
 | 定时器 | HAL_TIMER0_HIGH/LOW() | 重载值计算 |
 | GPIO | HAL_PORT_SET/READ() | 端口操作 |
@@ -253,7 +232,7 @@ event_group_set(eg, FLAG_A):
 
 ---
 
-## 6. 配置矩阵
+## 5. 配置矩阵
 
 | 宏 | 默认值 | 说明 |
 |----|--------|------|
@@ -265,7 +244,7 @@ event_group_set(eg, FLAG_A):
 
 ---
 
-## 7. 已知限制
+## 6. 已知限制
 
 | 限制 | 说明 | 影响 |
 |------|------|------|
@@ -276,7 +255,7 @@ event_group_set(eg, FLAG_A):
 
 ---
 
-## 8. 改进路线
+## 7. 改进路线
 
 | 阶段 | 改进项 | 难度 | 状态 |
 |------|--------|------|------|

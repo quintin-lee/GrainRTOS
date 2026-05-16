@@ -10,6 +10,7 @@ MiniRTOS 通过硬件抽象层 (HAL) 实现跨平台移植。移植到新芯片�
 include/hal/
 ├── hal.h              # HAL 主入口（自动检测编译器）
 ├── hal_config.h       # 集中配置
+├── hal_types.h        # 统一类型定义
 ├── hal_sdcc_8051.h    # SDCC 8051 参考实现
 └── hal_keil_8051.h    # Keil C51 参考实现
 ```
@@ -35,7 +36,7 @@ include/hal/
 #define HAL_XDATA       __xdata         // 外部 RAM 修饰符
 #define HAL_IDATA       __idata         // 内部 RAM 修饰符
 #define HAL_DATA        __data          // 直接寻址 RAM
-#define HAL_BIT         __bit           // 位变量
+#define HAL_BIT_TYPE    __bit           // 位变量
 #define HAL_INTERRUPT   __interrupt     // 中断函数修饰符
 
 // ============================================================
@@ -57,10 +58,9 @@ include/hal/
 // 定时器配置
 // ============================================================
 
-// Timer0 重载值计算
 #define HAL_TIMER0_RELOAD()  (65536UL - (HAL_FOSC / 12UL / HAL_TICK_HZ))
-#define HAL_TIMER0_HIGH()    ((unsigned char)(HAL_TIMER0_RELOAD() >> 8))
-#define HAL_TIMER0_LOW()     ((unsigned char)(HAL_TIMER0_RELOAD() & 0xFF))
+#define HAL_TIMER0_HIGH()    ((hal_u8)(HAL_TIMER0_RELOAD() >> 8))
+#define HAL_TIMER0_LOW()     ((hal_u8)(HAL_TIMER0_RELOAD() & 0xFF))
 
 // ============================================================
 // GPIO
@@ -125,21 +125,19 @@ include/hal/
 #define HAL_USE_WDT        0
 ```
 
-### 4. 实现定时器 ISR
+### 4. 配置 hal_types.h (可选)
 
-在 `src/rtos/timer.c` 中，确保 ISR 使用正确的修饰符：
+如果编译器支持 `stdint.h`，可以使用标准类型：
 
 ```c
-void timer0_isr(void) HAL_INTERRUPT HAL_ISR_TIMER0 {
-    // 重载定时器
-    TH0 = HAL_TIMER0_HIGH();
-    TL0 = HAL_TIMER0_LOW();
-
-    system_ticks++;
-    tick_flag = 1;
-
-    timer_process_ticks();
-}
+// 在 hal_types.h 中取消注释:
+#include <stdint.h>
+typedef uint8_t   hal_u8;
+typedef int8_t    hal_s8;
+typedef uint16_t  hal_u16;
+typedef int16_t   hal_s16;
+typedef uint32_t  hal_u32;
+typedef int32_t   hal_s32;
 ```
 
 ## 平台示例
@@ -152,6 +150,9 @@ STM32 与 8051 架构差异较大，需要额外工作：
 // hal_stm32.h 示例
 #define HAL_CODE        const           // Cortex-M 统一地址空间
 #define HAL_XDATA                       // 无修饰符
+#define HAL_IDATA
+#define HAL_DATA
+#define HAL_BIT_TYPE
 #define HAL_INTERRUPT                   // 使用 NVIC
 
 #define HAL_ENTER_CRITICAL()  __disable_irq()
@@ -179,7 +180,7 @@ Keil 与 SDCC 语法略有不同：
 #define HAL_XDATA       xdata
 #define HAL_IDATA       idata
 #define HAL_DATA        data
-#define HAL_BIT         bit
+#define HAL_BIT_TYPE    bit
 #define HAL_INTERRUPT   interrupt
 ```
 
@@ -202,3 +203,7 @@ Keil 与 SDCC 语法略有不同：
 ### Q: 定时器必须用 Timer0 吗？
 
 可以使用任何定时器，只需确保 `HAL_TIMER0_HIGH/LOW` 返回正确的重载值。
+
+### Q: 如何处理不同编译器类型大小差异？
+
+在 `hal_types.h` 中针对编译器定义类型，或使用 `stdint.h` 标准类型。
