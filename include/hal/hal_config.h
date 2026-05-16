@@ -67,4 +67,10 @@
 #define HAL_USE_STACK_CANARY  0
 #endif
 
+// Time slice for round-robin scheduling (in ticks)
+// Set to 0 to disable time-slice preemption (pure priority scheduling)
+#ifndef HAL_TIME_SLICE
+#define HAL_TIME_SLICE  5  // 5 ticks = 50ms @ 100Hz
+#endif
+
 #endif

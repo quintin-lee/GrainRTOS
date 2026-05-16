@@ -45,6 +45,7 @@ typedef struct {
     hal_u8 state;
     hal_priority_t priority;
     hal_tick_t delay_ticks;
+    hal_tick_t time_slice;       // Remaining time slice for round-robin
     event_group_t HAL_XDATA * wait_eg;
     hal_u8 wait_eg_flags;
     hal_u8 wait_eg_mode;

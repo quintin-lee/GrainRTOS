@@ -17,6 +17,7 @@ void kernel_init(void) {
         task_table[i].state = TASK_DELETED;
         task_table[i].priority = HAL_PRIORITY_IDLE;
         task_table[i].delay_ticks = 0;
+        task_table[i].time_slice = HAL_TIME_SLICE;
         task_table[i].wait_eg = (event_group_t HAL_XDATA *)HAL_NULL;
         task_table[i].wait_eg_flags = 0;
         task_table[i].wait_eg_mode = EVENT_WAIT_ANY;
@@ -73,6 +74,7 @@ hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_si
     task_table[i].state = TASK_READY;
     task_table[i].priority = priority;
     task_table[i].delay_ticks = 0;
+    task_table[i].time_slice = HAL_TIME_SLICE;
     task_table[i].wait_eg = (event_group_t HAL_XDATA *)HAL_NULL;
     task_table[i].wait_eg_flags = 0;
     task_table[i].wait_eg_mode = EVENT_WAIT_ANY;
@@ -108,6 +110,7 @@ void task_resume(hal_task_id_t task_id) {
         if (task_table[task_id].state == TASK_SUSPENDED) {
             task_table[task_id].state = TASK_READY;
             task_table[task_id].delay_ticks = 0;
+            task_table[task_id].time_slice = HAL_TIME_SLICE;
             task_table[task_id].wait_eg = (event_group_t HAL_XDATA *)HAL_NULL;
         }
     }
@@ -170,18 +173,38 @@ hal_priority_t task_set_priority(hal_task_id_t task_id, hal_priority_t priority)
     return old_priority;
 }
 
-// Priority-based scheduler (called from ISR context)
+// Priority-based scheduler with time-slice round-robin (called from ISR context)
 void scheduler(void) {
     hal_task_id_t next_task = current_task;
     hal_u8 i;
     hal_priority_t best_priority = task_table[current_task].priority;
     hal_u8 found = 0;
 
-    // Find highest priority ready task (round-robin among same priority)
+    // Decrement time slice for current task
+    if (task_table[current_task].state == TASK_RUNNING && HAL_TIME_SLICE > 0) {
+        if (task_table[current_task].time_slice > 0) {
+            task_table[current_task].time_slice--;
+        }
+    }
+
+    // Find highest priority ready task
+    // If time slice expired, look for next ready task (even same priority)
+    // If time slice not expired, only look for higher priority tasks
     for (i = 0; i < num_tasks; i++) {
         hal_task_id_t candidate = (current_task + 1 + i) % num_tasks;
         if (task_table[candidate].state == TASK_READY) {
-            if (task_table[candidate].priority <= best_priority && candidate != current_task) {
+            hal_u8 should_switch = 0;
+            
+            if (task_table[candidate].priority < best_priority) {
+                // Higher priority task found
+                should_switch = 1;
+            } else if (task_table[candidate].priority == best_priority && 
+                       task_table[current_task].time_slice == 0) {
+                // Same priority but time slice expired (round-robin)
+                should_switch = 1;
+            }
+            
+            if (should_switch) {
                 best_priority = task_table[candidate].priority;
                 next_task = candidate;
                 found = 1;
@@ -197,6 +220,7 @@ void scheduler(void) {
             task_table[current_task].state = TASK_READY;
         }
         task_table[next_task].state = TASK_RUNNING;
+        task_table[next_task].time_slice = HAL_TIME_SLICE;  // Reset time slice
         current_task = next_task;
     }
 }
@@ -227,6 +251,7 @@ void start_rtos(void) {
         if (task_table[i].state == TASK_READY) {
             current_task = i;
             task_table[i].state = TASK_RUNNING;
+            task_table[i].time_slice = HAL_TIME_SLICE;
             break;
         }
     }

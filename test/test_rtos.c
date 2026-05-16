@@ -365,6 +365,7 @@ void test_kernel_scheduler_round_robin(void) {
     hal_task_id_t id2 = task_create(dummy_task_b, HAL_PRIORITY_NORMAL, 32);
 
     task_table[id1].state = TASK_RUNNING;
+    task_table[id1].time_slice = 0;  // Simulate time slice expired
     task_table[id2].state = TASK_READY;
     current_task = id1;
 
