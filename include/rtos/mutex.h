@@ -1,41 +1,107 @@
+/**
+ * @file mutex.h
+ * @brief RTOS 互斥锁模块（带优先级继承）
+ * 
+ * 提供互斥锁功能，保护共享资源的临界区。
+ * 实现优先级继承机制，有效防止优先级反转问题。
+ * 
+ * @par 优先级反转问题:
+ * 当低优先级任务持有锁，高优先级任务等待该锁时，
+ * 中优先级任务可能抢占低优先级任务，导致高优先级任务被间接阻塞。
+ * 
+ * @par 优先级继承解决方案:
+ * 当高优先级任务等待锁时，临时提升持有锁任务的优先级到等待者的级别，
+ * 确保持有锁任务能尽快执行完毕并释放锁。
+ * 
+ * @par 使用场景:
+ * - 保护共享数据结构
+ * - 临界区互斥访问
+ * - 资源独占保护
+ */
+
 #ifndef MUTEX_H
 #define MUTEX_H
 
 #include "kernel.h"
 
-// ============================================================
-// Mutex with Priority Inheritance
-// ============================================================
-// Prevents priority inversion by temporarily boosting the
-// priority of the task holding the mutex when a higher-priority
-// task attempts to take it.
-
+/**
+ * @struct mutex_t
+ * @brief 互斥锁控制结构
+ * 
+ * 包含锁状态、持有者信息和优先级继承所需的字段。
+ */
 typedef struct {
-    hal_u8 locked;                      // 0=unlocked, 1=locked
-    hal_task_id_t owner;                // Task ID that holds the mutex
-    hal_priority_t original_priority;   // Owner's original priority (before inheritance)
-    hal_u8 wait_count;                  // Number of tasks waiting
+    hal_u8 locked;                      ///< 锁状态：0=未锁定, 1=已锁定
+    hal_task_id_t owner;                ///< 持有锁的任务 ID
+    hal_priority_t original_priority;   ///< 持有者的原始优先级（用于优先级继承后恢复）
+    hal_u8 wait_count;                  ///< 等待该锁的任务数量
 } mutex_t;
 
-// Initialize mutex
+/**
+ * @defgroup mutex_api 互斥锁 API
+ * @{
+ */
+
+/**
+ * @brief 初始化互斥锁
+ * 
+ * 将锁设置为未锁定状态，清除持有者信息。
+ * 
+ * @param mtx  互斥锁指针
+ */
 void mutex_init(mutex_t HAL_XDATA * mtx);
 
-// Take mutex (non-blocking)
-// Returns: 1=success, 0=mutex already locked
+/**
+ * @brief 获取互斥锁（非阻塞）
+ * 
+ * 尝试获取锁，如果锁已被其他任务持有，立即返回失败。
+ * 
+ * @param mtx  互斥锁指针
+ * @return 1=成功获取, 0=锁已被持有
+ */
 hal_u8 mutex_take(mutex_t HAL_XDATA * mtx);
 
-// Take mutex with timeout
-// Returns: WAIT_OK or WAIT_TIMEOUT
+/**
+ * @brief 获取互斥锁（带超时）
+ * 
+ * 尝试获取锁，如果锁已被持有则等待指定时间。
+ * 等待期间会触发优先级继承机制。
+ * 
+ * @param mtx           互斥锁指针
+ * @param timeout_ticks 超时时间（tick 数）
+ * @return WAIT_OK=成功获取, WAIT_TIMEOUT=超时
+ */
 hal_u8 mutex_take_timeout(mutex_t HAL_XDATA * mtx, hal_tick_t timeout_ticks);
 
-// Release mutex
-// Returns: 1=success, 0=not owner
+/**
+ * @brief 释放互斥锁
+ * 
+ * 释放锁并恢复持有者的原始优先级（如果发生过优先级继承）。
+ * 如果有任务在等待，唤醒优先级最高的等待任务。
+ * 
+ * @param mtx  互斥锁指针
+ * @return 1=成功释放, 0=调用者不是锁的持有者
+ * 
+ * @warning 只有锁的持有者才能释放锁
+ */
 hal_u8 mutex_give(mutex_t HAL_XDATA * mtx);
 
-// Check if mutex is locked
+/**
+ * @brief 检查互斥锁是否被持有
+ * 
+ * @param mtx  互斥锁指针
+ * @return 1=已锁定, 0=未锁定
+ */
 hal_u8 mutex_is_locked(mutex_t HAL_XDATA * mtx);
 
-// Get current owner task ID (HAL_TASK_ID_INVALID if unowned)
+/**
+ * @brief 获取互斥锁的当前持有者
+ * 
+ * @param mtx  互斥锁指针
+ * @return 持有者任务 ID，如果未锁定则返回 HAL_TASK_ID_INVALID
+ */
 hal_task_id_t mutex_get_owner(mutex_t HAL_XDATA * mtx);
 
-#endif
+/** @} */
+
+#endif /* MUTEX_H */

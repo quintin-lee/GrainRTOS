@@ -1,60 +1,144 @@
+/**
+ * @file software_timer.h
+ * @brief RTOS 软件定时器模块
+ * 
+ * 提供基于系统 tick 的软件定时器功能。
+ * 支持单次触发和周期触发两种模式。
+ * 
+ * @par 工作原理:
+ * 定时器在系统 tick 中断中被轮询检查，当剩余时间减到 0 时
+ * 执行回调函数。回调在中断上下文中执行，应尽量简短。
+ * 
+ * @par 使用场景:
+ * - 周期性任务（如传感器采样、LED 闪烁）
+ * - 超时检测
+ * - 延时执行
+ * 
+ * @warning 回调函数在中断上下文中执行，不应调用阻塞 API
+ */
+
 #ifndef SOFTWARE_TIMER_H
 #define SOFTWARE_TIMER_H
 
 #include "hal/hal.h"
 
-// ============================================================
-// Software Timer
-// ============================================================
-// Supports one-shot and periodic timers.
-// Timers are processed in the system tick ISR.
+/** @brief 系统支持的最大软件定时器数量 */
+#define SOFTWARE_TIMER_MAX  4
 
-#define SOFTWARE_TIMER_MAX  4  // Maximum number of software timers
-
-// Timer callback type
+/** @brief 定时器回调函数类型，无参数无返回值 */
 typedef void (*timer_callback_t)(void);
 
-// Timer states
-#define TIMER_STATE_UNUSED   0
-#define TIMER_STATE_RUNNING  1
-#define TIMER_STATE_EXPIRED  2
+/**
+ * @defgroup timer_states 定时器状态
+ * @{
+ */
+#define TIMER_STATE_UNUSED   0  ///< 未使用：定时器槽位空闲
+#define TIMER_STATE_RUNNING  1  ///< 运行中：定时器正在倒计时
+#define TIMER_STATE_EXPIRED  2  ///< 已到期：单次定时器已触发（等待删除或重启）
+/** @} */
 
-// Timer modes
-#define TIMER_MODE_ONE_SHOT    0
-#define TIMER_MODE_PERIODIC    1
+/**
+ * @defgroup timer_modes 定时器模式
+ * @{
+ */
+#define TIMER_MODE_ONE_SHOT    0  ///< 单次模式：触发后停止
+#define TIMER_MODE_PERIODIC    1  ///< 周期模式：触发后自动重装并继续
+/** @} */
 
-// Software timer structure
+/**
+ * @struct software_timer_t
+ * @brief 软件定时器控制结构
+ */
 typedef struct {
-    hal_u8 state;                  // Timer state
-    hal_u8 mode;                   // One-shot or periodic
-    hal_tick_t interval;           // Timer interval (in ticks)
-    hal_tick_t remaining;          // Remaining ticks
-    timer_callback_t callback;     // Callback function
+    hal_u8 state;                  ///< 定时器状态（见 @ref timer_states）
+    hal_u8 mode;                   ///< 定时器模式（见 @ref timer_modes）
+    hal_tick_t interval;           ///< 定时器间隔（tick 数）
+    hal_tick_t remaining;          ///< 剩余 tick 数
+    timer_callback_t callback;     ///< 到期回调函数
 } software_timer_t;
 
-// Initialize software timer module
+/**
+ * @defgroup sw_timer_api 软件定时器 API
+ * @{
+ */
+
+/**
+ * @brief 初始化软件定时器模块
+ * 
+ * 将所有定时器槽位标记为未使用。
+ * 必须在创建任何定时器之前调用。
+ */
 void sw_timer_init(void);
 
-// Create a software timer
-// Returns: timer ID (0~SOFTWARE_TIMER_MAX-1), or HAL_TASK_ID_INVALID on failure
+/**
+ * @brief 创建软件定时器
+ * 
+ * 找到一个空闲的定时器槽位，配置间隔、模式和回调函数。
+ * 创建的定时器初始状态为停止，需调用 sw_timer_start() 启动。
+ * 
+ * @param interval  定时器间隔（tick 数）
+ * @param mode      定时器模式（TIMER_MODE_ONE_SHOT 或 TIMER_MODE_PERIODIC）
+ * @param callback  到期回调函数
+ * @return 定时器 ID (0 ~ SOFTWARE_TIMER_MAX-1)，失败返回 HAL_TASK_ID_INVALID
+ */
 hal_u8 sw_timer_create(hal_tick_t interval, hal_u8 mode, timer_callback_t callback);
 
-// Start/restart a timer
+/**
+ * @brief 启动/重启定时器
+ * 
+ * 将定时器的剩余时间设置为 interval，开始倒计时。
+ * 如果定时器已在运行，则重新开始倒计时。
+ * 
+ * @param timer_id  定时器 ID
+ */
 void sw_timer_start(hal_u8 timer_id);
 
-// Stop a timer
+/**
+ * @brief 停止定时器
+ * 
+ * 暂停定时器倒计时，保持当前剩余时间。
+ * 可通过 sw_timer_start() 恢复。
+ * 
+ * @param timer_id  定时器 ID
+ */
 void sw_timer_stop(hal_u8 timer_id);
 
-// Delete a timer
+/**
+ * @brief 删除定时器
+ * 
+ * 永久移除定时器，释放其槽位供新定时器使用。
+ * 
+ * @param timer_id  定时器 ID
+ */
 void sw_timer_delete(hal_u8 timer_id);
 
-// Get timer state
+/**
+ * @brief 获取定时器状态
+ * 
+ * @param timer_id  定时器 ID
+ * @return 定时器状态（见 @ref timer_states）
+ */
 hal_u8 sw_timer_get_state(hal_u8 timer_id);
 
-// Get remaining ticks
+/**
+ * @brief 获取定时器剩余时间
+ * 
+ * @param timer_id  定时器 ID
+ * @return 剩余 tick 数
+ */
 hal_tick_t sw_timer_get_remaining(hal_u8 timer_id);
 
-// Process timers (called from tick ISR or main loop)
+/**
+ * @brief 处理定时器更新
+ * 
+ * 遍历所有定时器，递减运行中定时器的剩余时间。
+ * 当剩余时间为 0 时，执行回调函数并根据模式处理。
+ * 
+ * @note 该函数由系统 tick ISR 调用，应用代码不应直接调用
+ * @warning 回调在中断上下文中执行，应保持简短
+ */
 void sw_timer_process(void);
 
-#endif
+/** @} */
+
+#endif /* SOFTWARE_TIMER_H */

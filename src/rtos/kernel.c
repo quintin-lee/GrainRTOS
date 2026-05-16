@@ -1,14 +1,55 @@
+/**
+ * @file kernel.c
+ * @brief RTOS 内核调度器实现
+ * 
+ * 实现基于优先级的抢占式调度器，支持时间片轮转。
+ * 
+ * @par 调度策略:
+ * 1. 优先级调度：数值越小优先级越高
+ * 2. 时间片轮转：同级任务共享 CPU，每个任务分配固定时间片
+ * 3. 抢占式：系统 tick 中断触发调度，高优先级任务可抢占低优先级
+ * 
+ * @par 任务状态流转:
+ * @code
+ * 创建 -> READY <-> RUNNING -> SUSPENDED
+ *               |                    |
+ *               v                    v
+ *           WAITING (delay)       READY (resume)
+ *               |
+ *               v
+ *           DELETED
+ * @endcode
+ */
+
 #include "kernel.h"
 #include "rtos/timer.h"
 #include "rtos/memory.h"
 
-// Global variables
+/**
+ * @defgroup kernel_globals 内核全局变量
+ * @{
+ */
+
+/** @brief 全局任务表，存储所有任务的 TCB */
 tcb_t HAL_XDATA task_table[MAX_TASKS];
+
+/** @brief 当前正在运行的任务 ID */
 hal_task_id_t current_task = 0;
+
+/** @brief 系统中任务总数（包括已删除但未复用的槽位） */
 hal_u8 num_tasks = 0;
+
+/** @brief RTOS 运行标志（0=未启动, 1=运行中） */
 hal_u8 rtos_running = 0;
 
-// Initialize kernel
+/** @} */
+
+/**
+ * @brief 初始化内核
+ * 
+ * 清空任务表，将所有 TCB 条目重置为默认状态。
+ * 必须在创建任何任务之前调用。
+ */
 void kernel_init(void) {
     hal_u8 i;
 
@@ -32,13 +73,18 @@ void kernel_init(void) {
     rtos_running = 0;
 }
 
-// Create task
+/**
+ * @brief 创建新任务
+ * 
+ * 找到空闲槽位，分配栈空间，初始化 TCB 和栈帧。
+ */
 hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_size_t stack_size) {
     hal_u8 i;
     hal_u8 HAL_XDATA * stack;
 
     ENTER_CRITICAL();
 
+    /* 查找空闲槽位 */
     for (i = 0; i < MAX_TASKS; i++) {
         if (task_table[i].state == TASK_DELETED || task_table[i].task_func == (task_func_t)HAL_NULL) {
             break;
@@ -47,28 +93,28 @@ hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_si
 
     if (i >= MAX_TASKS) {
         EXIT_CRITICAL();
-        return HAL_TASK_ID_INVALID;
+        return HAL_TASK_ID_INVALID;  /* 任务表已满 */
     }
 
+    /* 分配栈内存 */
     stack = (hal_u8 HAL_XDATA *)mem_alloc(stack_size);
     if (stack == (hal_u8 HAL_XDATA *)HAL_NULL) {
         EXIT_CRITICAL();
-        return HAL_TASK_ID_INVALID;
+        return HAL_TASK_ID_INVALID;  /* 内存不足 */
     }
 
 #ifdef HAL_USE_STACK_CANARY
     mem_init_stack_canary(stack, stack_size);
 #endif
 
-    // Initialize stack with context frame
+    /* 初始化栈帧（设置初始上下文） */
     hal_context_init_stack(stack, stack_size, task_func);
 
-    // Store original allocation pointer for mem_free
+    /* 保存原始分配指针用于后续释放 */
     task_table[i].stack_base = stack;
 
-    // Set stack pointer to the initialized position
-    // The frame pushes 13 bytes, so SP should point to the last item
-    task_table[i].stack_ptr = stack + stack_size - 1 - 12;  // 13 bytes pushed (indices 0-12)
+    /* 设置栈指针到初始化位置（13 字节上下文帧） */
+    task_table[i].stack_ptr = stack + stack_size - 1 - 12;
     task_table[i].stack_size = stack_size;
     task_table[i].id = i;
     task_table[i].state = TASK_READY;
@@ -88,14 +134,17 @@ hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_si
     return i;
 }
 
-// Suspend task
+/**
+ * @brief 挂起任务
+ * 
+ * 将任务从调度器中移除。如果挂起当前任务，立即触发切换。
+ */
 void task_suspend(hal_task_id_t task_id) {
     ENTER_CRITICAL();
     if (task_id < num_tasks && task_table[task_id].task_func != (task_func_t)HAL_NULL) {
         if (task_table[task_id].state == TASK_RUNNING && task_id == current_task) {
             task_table[task_id].state = TASK_SUSPENDED;
-            // Trigger context switch via scheduler
-            task_yield();
+            task_yield();  /* 触发上下文切换 */
         } else {
             task_table[task_id].state = TASK_SUSPENDED;
         }
@@ -103,7 +152,11 @@ void task_suspend(hal_task_id_t task_id) {
     EXIT_CRITICAL();
 }
 
-// Resume task
+/**
+ * @brief 恢复任务
+ * 
+ * 将挂起态任务转为就绪态，清除等待状态。
+ */
 void task_resume(hal_task_id_t task_id) {
     ENTER_CRITICAL();
     if (task_id < num_tasks && task_table[task_id].task_func != (task_func_t)HAL_NULL) {
@@ -117,7 +170,12 @@ void task_resume(hal_task_id_t task_id) {
     EXIT_CRITICAL();
 }
 
-// Delete task
+/**
+ * @brief 删除任务
+ * 
+ * 释放栈内存，清空 TCB，槽位可被复用。
+ * 如果删除当前任务，立即触发切换。
+ */
 void task_delete(hal_task_id_t task_id) {
     ENTER_CRITICAL();
     if (task_id < num_tasks && task_table[task_id].task_func != (task_func_t)HAL_NULL) {
@@ -140,7 +198,11 @@ void task_delete(hal_task_id_t task_id) {
     EXIT_CRITICAL();
 }
 
-// Delay task
+/**
+ * @brief 延时当前任务
+ * 
+ * 设置延时 ticks，将任务置为等待态。
+ */
 void task_delay(hal_tick_t ticks) {
     if (ticks == 0) return;
 
@@ -152,15 +214,21 @@ void task_delay(hal_tick_t ticks) {
     task_yield();
 }
 
-// Yield CPU (tr preemptive context switch)
+/**
+ * @brief 主动让出 CPU
+ * 
+ * 保存当前上下文并触发调度器选择下一个任务。
+ */
 void task_yield(void) {
-    // Save current context
-    hal_context_save();
-    // Switch to next task
-    hal_context_switch();
+    hal_context_save();     /* 保存当前任务上下文 */
+    hal_context_switch();   /* 切换到下一个任务 */
 }
 
-// Set task priority
+/**
+ * @brief 设置任务优先级
+ * 
+ * 动态修改任务优先级。
+ */
 hal_priority_t task_set_priority(hal_task_id_t task_id, hal_priority_t priority) {
     hal_priority_t old_priority;
     if (task_id >= num_tasks || task_table[task_id].task_func == (task_func_t)HAL_NULL) {
@@ -173,34 +241,43 @@ hal_priority_t task_set_priority(hal_task_id_t task_id, hal_priority_t priority)
     return old_priority;
 }
 
-// Priority-based scheduler with time-slice round-robin (called from ISR context)
+/**
+ * @brief 调度器核心函数
+ * 
+ * 基于优先级和时间片轮转选择下一个任务。
+ * 通常由系统 tick 中断调用。
+ * 
+ * @par 调度流程:
+ * 1. 递减当前任务时间片
+ * 2. 遍历任务表查找最高优先级就绪任务
+ * 3. 如果时间片耗尽，在同优先级任务间轮转
+ * 4. 执行上下文切换
+ */
 void scheduler(void) {
     hal_task_id_t next_task = current_task;
     hal_u8 i;
     hal_priority_t best_priority = task_table[current_task].priority;
     hal_u8 found = 0;
 
-    // Decrement time slice for current task
+    /* 递减当前任务时间片 */
     if (task_table[current_task].state == TASK_RUNNING && HAL_TIME_SLICE > 0) {
         if (task_table[current_task].time_slice > 0) {
             task_table[current_task].time_slice--;
         }
     }
 
-    // Find highest priority ready task
-    // If time slice expired, look for next ready task (even same priority)
-    // If time slice not expired, only look for higher priority tasks
+    /* 查找最高优先级就绪任务 */
     for (i = 0; i < num_tasks; i++) {
         hal_task_id_t candidate = (current_task + 1 + i) % num_tasks;
         if (task_table[candidate].state == TASK_READY) {
             hal_u8 should_switch = 0;
             
             if (task_table[candidate].priority < best_priority) {
-                // Higher priority task found
+                /* 发现更高优先级任务 */
                 should_switch = 1;
             } else if (task_table[candidate].priority == best_priority && 
                        task_table[current_task].time_slice == 0) {
-                // Same priority but time slice expired (round-robin)
+                /* 同优先级但时间片耗尽（轮转） */
                 should_switch = 1;
             }
             
@@ -213,40 +290,43 @@ void scheduler(void) {
         }
     }
 
-    // Switch to next task if found
+    /* 切换到新任务 */
     if (found && next_task != current_task) {
-        // Only mark current task as READY if it's actually RUNNING
         if (task_table[current_task].state == TASK_RUNNING) {
             task_table[current_task].state = TASK_READY;
         }
         task_table[next_task].state = TASK_RUNNING;
-        task_table[next_task].time_slice = HAL_TIME_SLICE;  // Reset time slice
+        task_table[next_task].time_slice = HAL_TIME_SLICE;  /* 重置时间片 */
         current_task = next_task;
     }
 }
 
-// Start RTOS (preemptive mode)
-// Not available in host testing (use host_test_tick/scheduler simulation instead)
+/**
+ * @brief 启动 RTOS
+ * 
+ * 初始化硬件定时器，使能中断，加载第一个任务上下文并开始执行。
+ * 调用后控制权交给 RTOS，main() 不再返回。
+ */
 #ifndef HOST_TEST
 void start_rtos(void) {
     hal_u8 i;
 
     if (num_tasks == 0) return;
 
-    // Initialize timer for system tick (enables preemptive interrupts)
+    /* 初始化系统 tick 定时器（使能抢占式中断） */
 #if defined(__SDCC) || defined(SDCC)
-    // 8051: Use Timer0
+    /* 8051: 使用 Timer0 */
     timer0_init();
-    EA = 1;  // Enable global interrupts (8051)
+    EA = 1;  /* 使能全局中断 (8051) */
 #else
-    // STM32: Use SysTick
+    /* STM32: 使用 SysTick */
     hal_timer_init();
-    __asm volatile("cpsie i");  // Enable global interrupts (Cortex-M)
+    __asm volatile("cpsie i");  /* 使能全局中断 (Cortex-M) */
 #endif
 
     rtos_running = 1;
 
-    // Set first ready task as running
+    /* 设置第一个就绪任务为运行态 */
     for (i = 0; i < num_tasks; i++) {
         if (task_table[i].state == TASK_READY) {
             current_task = i;
@@ -257,11 +337,11 @@ void start_rtos(void) {
     }
 
 #if defined(__SDCC) || defined(SDCC)
-    // 8051: Load first task's stack and jump to it
+    /* 8051: 加载第一个任务的栈并跳转 */
     SP = (hal_u8)(task_table[current_task].stack_ptr);
     hal_context_restore();
 #else
-    // STM32: Set PSP to first task's stack and start
+    /* STM32: 设置 PSP 为第一个任务的栈并启动 */
     __asm volatile(
         "msr psp, %0\n"
         "movs r0, #2\n"
@@ -273,7 +353,7 @@ void start_rtos(void) {
     );
 #endif
 
-    // Should never reach here (context_restore jumps to first task)
+    /* 正常情况不会到达这里 */
     while (rtos_running) {
         if (HAL_USE_IDLE_SLEEP) {
             ENTER_IDLE();
@@ -282,12 +362,14 @@ void start_rtos(void) {
 }
 #else
 void start_rtos(void) {
-    // Host testing: start_rtos is not used; scheduler is driven manually
+    /* 主机测试模式：调度器由手动驱动 */
     rtos_running = 1;
 }
 #endif
 
-// Utility functions
+/**
+ * @brief 获取任务状态
+ */
 hal_u8 get_task_state(hal_task_id_t task_id) {
     hal_u8 state;
     if (task_id >= num_tasks) return TASK_DELETED;
@@ -297,6 +379,9 @@ hal_u8 get_task_state(hal_task_id_t task_id) {
     return state;
 }
 
+/**
+ * @brief 获取任务总数
+ */
 hal_u8 get_num_tasks(void) {
     return num_tasks;
 }
