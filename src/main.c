@@ -64,12 +64,23 @@ void main() {
 // ============================================================
 // STM32 Application
 // ============================================================
+#if defined(STM32F103xB)
 #include "stm32f1xx_hal.h"
+#elif defined(STM32F407xx)
+#include "stm32f4xx_hal.h"
+#else
+#error "Unsupported STM32 family"
+#endif
 #include "rtos.h"
 
 // GPIO handles (configure based on your board)
+#if defined(STM32F103xB)
 static GPIO_TypeDef* LED_PORT = GPIOC;
 static const uint16_t LED_PIN = GPIO_PIN_13;  // Blue Pill onboard LED
+#elif defined(STM32F407xx)
+static GPIO_TypeDef* LED_PORT = GPIOD;
+static const uint16_t LED_PIN = GPIO_PIN_12;  // F407VE Discovery onboard LED
+#endif
 
 #define APP_STACK_SIZE 256  // STM32 has more RAM
 
@@ -113,11 +124,15 @@ int main(void) {
     // HAL initialization
     HAL_Init();
     
-    // Configure system clock (72MHz for STM32F103)
+    // Configure system clock (72MHz for F103, 168MHz for F407)
     SystemClock_Config();
     
     // Configure LED pin
+#if defined(STM32F103xB)
     __HAL_RCC_GPIOC_CLK_ENABLE();
+#elif defined(STM32F407xx)
+    __HAL_RCC_GPIOD_CLK_ENABLE();
+#endif
     GPIO_InitTypeDef GPIO_InitStruct = {0};
     GPIO_InitStruct.Pin = LED_PIN;
     GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
@@ -146,7 +161,8 @@ void SystemClock_Config(void) {
     
     RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSE;
     RCC_OscInitStruct.HSEState = RCC_HSE_ON;
-    RCC_OscInitStruct.HSEPredivValue = RCC_HSE_PREDIV_DIV1;
+    
+#if defined(STM32F103xB)
     RCC_OscInitStruct.HSIState = RCC_HSI_ON;
     RCC_OscInitStruct.PLL.PLLState = RCC_PLL_ON;
     RCC_OscInitStruct.PLL.PLLSource = RCC_PLLSOURCE_HSE;
@@ -160,6 +176,23 @@ void SystemClock_Config(void) {
     ClockInitStruct.APB1CLKDivider = RCC_HCLK_DIV2;
     ClockInitStruct.APB2CLKDivider = RCC_HCLK_DIV1;
     HAL_RCC_ClockConfig(&ClockInitStruct, FLASH_LATENCY_2);
+#elif defined(STM32F407xx)
+    RCC_OscInitStruct.PLL.PLLState = RCC_PLL_ON;
+    RCC_OscInitStruct.PLL.PLLSource = RCC_PLLSOURCE_HSE;
+    RCC_OscInitStruct.PLL.PLLM = 8;
+    RCC_OscInitStruct.PLL.PLLN = 336;
+    RCC_OscInitStruct.PLL.PLLP = RCC_PLLP_DIV2;  // 168MHz
+    RCC_OscInitStruct.PLL.PLLQ = 7;
+    HAL_RCC_OscConfig(&RCC_OscInitStruct);
+    
+    ClockInitStruct.ClockType = RCC_CLOCKTYPE_HCLK | RCC_CLOCKTYPE_SYSCLK |
+                                RCC_CLOCKTYPE_PCLK1 | RCC_CLOCKTYPE_PCLK2;
+    ClockInitStruct.SYSCLKSource = RCC_SYSCLKSOURCE_PLLCLK;
+    ClockInitStruct.AHBCLKDivider = RCC_SYSCLK_DIV1;
+    ClockInitStruct.APB1CLKDivider = RCC_HCLK_DIV4;
+    ClockInitStruct.APB2CLKDivider = RCC_HCLK_DIV2;
+    HAL_RCC_ClockConfig(&ClockInitStruct, FLASH_LATENCY_5);
+#endif
 }
 
 #else

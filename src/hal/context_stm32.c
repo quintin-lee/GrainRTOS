@@ -1,8 +1,10 @@
 #include "hal/hal.h"
 #include "rtos/kernel.h"
 
-#if defined(STM32F103xB) || defined(STM32F407xx)
-#include "stm32f1xx.h"  // or stm32f4xx.h based on target
+#if defined(STM32F103xB)
+#include "stm32f1xx.h"
+#elif defined(STM32F407xx)
+#include "stm32f4xx.h"
 #endif
 
 // ============================================================
