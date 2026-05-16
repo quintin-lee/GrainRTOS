@@ -19,6 +19,9 @@
  *               v
  *           DELETED
  * @endcode
+ * 
+ * @author RTOS Team
+ * @date 2026
  */
 
 #include "kernel.h"
@@ -49,6 +52,15 @@ hal_u8 rtos_running = 0;
  * 
  * 清空任务表，将所有 TCB 条目重置为默认状态。
  * 必须在创建任何任务之前调用。
+ * 
+ * @par 初始化内容:
+ * - 所有任务状态设为 TASK_DELETED
+ * - 优先级设为 HAL_PRIORITY_IDLE
+ * - 时间片设为 HAL_TIME_SLICE
+ * - 清空等待事件和栈指针
+ * 
+ * @warning 调用后会清除所有已有任务状态
+ * @note 此函数应在 main() 中硬件初始化后调用
  */
 void kernel_init(void) {
     hal_u8 i;
@@ -77,6 +89,23 @@ void kernel_init(void) {
  * @brief 创建新任务
  * 
  * 找到空闲槽位，分配栈空间，初始化 TCB 和栈帧。
+ * 
+ * @param task_func   任务入口函数指针
+ * @param priority    任务优先级（数值越小优先级越高）
+ * @param stack_size  任务栈大小（字节）
+ * @return 成功返回任务 ID，失败返回 HAL_TASK_ID_INVALID
+ * 
+ * @par 创建流程:
+ * 1. 进入临界区
+ * 2. 查找空闲槽位（TASK_DELETED 或 task_func 为 NULL）
+ * 3. 分配栈内存
+ * 4. 初始化栈金丝雀（如果启用）
+ * 5. 初始化栈帧
+ * 6. 设置 TCB 字段
+ * 7. 退出临界区
+ * 
+ * @note 该函数在临界区内执行，保证原子性
+ * @warning 栈大小应至少能容纳上下文帧（约 13 字节）
  */
 hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_size_t stack_size) {
     hal_u8 i;
@@ -138,6 +167,15 @@ hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_si
  * @brief 挂起任务
  * 
  * 将任务从调度器中移除。如果挂起当前任务，立即触发切换。
+ * 
+ * @param task_id 要挂起的任务 ID
+ * 
+ * @par 行为:
+ * - 挂起的任务保持其所有状态（优先级、延时等）
+ * - 可通过 task_resume() 恢复
+ * - 如果挂起当前任务，立即调用 task_yield() 触发上下文切换
+ * 
+ * @note 在临界区内执行
  */
 void task_suspend(hal_task_id_t task_id) {
     ENTER_CRITICAL();
@@ -156,6 +194,16 @@ void task_suspend(hal_task_id_t task_id) {
  * @brief 恢复任务
  * 
  * 将挂起态任务转为就绪态，清除等待状态。
+ * 
+ * @param task_id 要恢复的任务 ID
+ * 
+ * @par 恢复内容:
+ * - 状态设为 TASK_READY
+ * - 清除延时计数
+ * - 重置时间片
+ * - 清除等待事件
+ * 
+ * @note 在临界区内执行
  */
 void task_resume(hal_task_id_t task_id) {
     ENTER_CRITICAL();
@@ -175,6 +223,17 @@ void task_resume(hal_task_id_t task_id) {
  * 
  * 释放栈内存，清空 TCB，槽位可被复用。
  * 如果删除当前任务，立即触发切换。
+ * 
+ * @param task_id 要删除的任务 ID
+ * 
+ * @par 删除流程:
+ * 1. 释放栈内存（mem_free）
+ * 2. 状态设为 TASK_DELETED
+ * 3. 清空 task_func、栈指针、延时等字段
+ * 4. 如果是当前任务，触发上下文切换
+ * 
+ * @warning 删除当前任务会立即触发上下文切换
+ * @warning 删除任务后其栈内存将被释放，确保没有其他引用
  */
 void task_delete(hal_task_id_t task_id) {
     ENTER_CRITICAL();
@@ -202,6 +261,16 @@ void task_delete(hal_task_id_t task_id) {
  * @brief 延时当前任务
  * 
  * 设置延时 ticks，将任务置为等待态。
+ * 
+ * @param ticks 延时时长（系统 tick 数）
+ * 
+ * @par 行为:
+ * - ticks 为 0 时直接返回，不触发切换
+ * - 任务状态设为 TASK_WAITING
+ * - 调用 task_yield() 触发调度
+ * - 系统 tick 中断会递减 delay_ticks，到期后自动转为就绪态
+ * 
+ * @note ticks 为 0 时直接返回，不触发切换
  */
 void task_delay(hal_tick_t ticks) {
     if (ticks == 0) return;
@@ -218,6 +287,13 @@ void task_delay(hal_tick_t ticks) {
  * @brief 主动让出 CPU
  * 
  * 保存当前上下文并触发调度器选择下一个任务。
+ * 
+ * @par 调用场景:
+ * - 任务完成阶段性工作，希望其他任务运行
+ * - 等待某个条件满足前主动放弃 CPU
+ * - 挂起/删除当前任务时
+ * 
+ * @note 调用后会立即切换到其他任务，当前任务保持就绪态（除非被挂起/删除）
  */
 void task_yield(void) {
     hal_context_save();     /* 保存当前任务上下文 */
@@ -228,6 +304,13 @@ void task_yield(void) {
  * @brief 设置任务优先级
  * 
  * 动态修改任务优先级。
+ * 
+ * @param task_id   目标任务 ID
+ * @param priority  新优先级值
+ * @return 任务原来的优先级
+ * 
+ * @note 优先级变化会影响调度器的决策
+ * @warning 不应在临界区外修改其他任务的优先级
  */
 hal_priority_t task_set_priority(hal_task_id_t task_id, hal_priority_t priority) {
     hal_priority_t old_priority;
@@ -252,6 +335,13 @@ hal_priority_t task_set_priority(hal_task_id_t task_id, hal_priority_t priority)
  * 2. 遍历任务表查找最高优先级就绪任务
  * 3. 如果时间片耗尽，在同优先级任务间轮转
  * 4. 执行上下文切换
+ * 
+ * @par 调度策略:
+ * - 优先级高的任务优先执行（数值越小优先级越高）
+ * - 同优先级任务按时间片轮转
+ * - 时间片由 HAL_TIME_SLICE 配置（0 表示禁用轮转）
+ * 
+ * @warning 该函数在中断上下文中调用，不应被应用代码直接调用
  */
 void scheduler(void) {
     hal_task_id_t next_task = current_task;
@@ -306,6 +396,16 @@ void scheduler(void) {
  * 
  * 初始化硬件定时器，使能中断，加载第一个任务上下文并开始执行。
  * 调用后控制权交给 RTOS，main() 不再返回。
+ * 
+ * @par 启动流程:
+ * 1. 初始化系统 tick 定时器
+ * 2. 使能全局中断
+ * 3. 设置第一个就绪任务为运行态
+ * 4. 加载栈指针并恢复上下文
+ * 5. 开始执行第一个任务
+ * 
+ * @note 在主机测试模式 (HOST_TEST) 下，此函数仅设置 rtos_running 标志
+ * @warning 调用此函数后控制权交给 RTOS，不应返回
  */
 #ifndef HOST_TEST
 void start_rtos(void) {
@@ -369,6 +469,11 @@ void start_rtos(void) {
 
 /**
  * @brief 获取任务状态
+ * 
+ * @param task_id 任务 ID
+ * @return 任务状态（见 @ref task_states）
+ * 
+ * @note 该函数在临界区内读取状态，保证一致性
  */
 hal_u8 get_task_state(hal_task_id_t task_id) {
     hal_u8 state;
@@ -381,6 +486,8 @@ hal_u8 get_task_state(hal_task_id_t task_id) {
 
 /**
  * @brief 获取任务总数
+ * 
+ * @return 已创建的任务数量（包括已删除但未复用的槽位）
  */
 hal_u8 get_num_tasks(void) {
     return num_tasks;

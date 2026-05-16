@@ -21,6 +21,9 @@
  * 1. 标记块为空闲
  * 2. 尝试与后一个空闲块合并
  * 3. 尝试与前一个空闲块合并
+ * 
+ * @author RTOS Team
+ * @date 2026
  */
 
 #include "rtos/memory.h"
@@ -38,6 +41,17 @@ static mem_block_t HAL_XDATA * first_block;
  * @brief 初始化内存池
  * 
  * 将整个内存区域格式化为一个大的空闲块。
+ * 
+ * @param mem_pool   内存池起始地址（由用户或链接脚本提供）
+ * @param size       内存池总大小（字节）
+ * 
+ * @par 初始化内容:
+ * - 设置 pool_start 和 pool_size
+ * - 创建第一个空闲块，覆盖整个内存池
+ * - 设置块大小为 size - sizeof(mem_block_t)
+ * - 标记为空闲，next 指针为 NULL
+ * 
+ * @note 必须在调用 mem_alloc() 之前调用
  */
 void mem_init(hal_u8 HAL_XDATA * mem_pool, hal_size_t size) {
     pool_start = mem_pool;
@@ -55,6 +69,19 @@ void mem_init(hal_u8 HAL_XDATA * mem_pool, hal_size_t size) {
  * 
  * 遍历块链表，找到第一个满足大小的空闲块。
  * 如果块大小超出需求且剩余空间足以容纳新块头部，则分割块。
+ * 
+ * @param size  需要分配的字节数
+ * @return 成功返回指向用户数据区的指针，失败返回 HAL_NULL
+ * 
+ * @par 分配流程:
+ * 1. 遍历链表查找空闲块
+ * 2. 如果块大小 >= size，找到合适块
+ * 3. 如果剩余空间 > size + sizeof(mem_block_t)，分割块
+ * 4. 标记块为已分配
+ * 5. 返回数据区指针（跳过头部）
+ * 
+ * @note 返回的指针已跳过 mem_block_t 头部，用户可直接使用
+ * @warning 分配大小不应超过内存池总大小
  */
 hal_ptr_t mem_alloc(hal_size_t size) {
     mem_block_t HAL_XDATA * block;
@@ -90,6 +117,17 @@ hal_ptr_t mem_alloc(hal_size_t size) {
  * 
  * 标记块为空闲，并尝试与相邻的空闲块合并以减少碎片。
  * 合并分两步：先与后一块合并，再与前一块合并。
+ * 
+ * @param ptr  之前由 mem_alloc() 返回的指针
+ * 
+ * @par 释放流程:
+ * 1. 获取块头部（ptr - sizeof(mem_block_t)）
+ * 2. 标记为空闲
+ * 3. 如果后一个块也是空闲的，合并（大小相加，跳过下一块）
+ * 4. 查找前一个块，如果也是空闲的，合并
+ * 
+ * @warning 不要重复释放同一指针
+ * @warning 不要释放未由 mem_alloc() 返回的地址
  */
 void mem_free(hal_ptr_t ptr) {
     mem_block_t HAL_XDATA * block;
@@ -124,7 +162,9 @@ void mem_free(hal_ptr_t ptr) {
 /**
  * @brief 获取可用内存总量
  * 
- * 遍历所有块，累加空闲块的大小。
+ * @return 当前所有空闲块的总字节数（不包含头部开销）
+ * 
+ * @note 返回值是碎片化的总和，不一定能分配单个大块
  */
 hal_size_t mem_available(void) {
     mem_block_t HAL_XDATA * block;
@@ -151,6 +191,11 @@ hal_size_t mem_available(void) {
  * @brief 初始化栈金丝雀
  * 
  * 用特定值填充整个栈区域，用于后续检测栈是否溢出。
+ * 
+ * @param stack      栈内存基地址
+ * @param stack_size 栈大小（字节）
+ * 
+ * @note 在任务创建时调用
  */
 void mem_init_stack_canary(hal_u8 HAL_XDATA * stack, hal_size_t stack_size) {
     hal_size_t i;
@@ -164,6 +209,12 @@ void mem_init_stack_canary(hal_u8 HAL_XDATA * stack, hal_size_t stack_size) {
  * 
  * 从栈底开始扫描，第一个被修改的字节表示栈使用到的位置。
  * 如果栈底值被修改，说明发生了栈溢出。
+ * 
+ * @param stack      栈内存基地址
+ * @param stack_size 栈大小（字节）
+ * @return 1=金丝雀完整（栈未溢出）, 0=金丝雀被破坏（栈溢出）
+ * 
+ * @note 建议在空闲任务或调试时定期调用
  */
 hal_u8 mem_check_stack_canary(hal_u8 HAL_XDATA * stack, hal_size_t stack_size) {
     hal_size_t i;
