@@ -17,6 +17,17 @@ YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 NC='\033[0m'
 
+# Parse arguments
+RUN_TESTS=false
+for arg in "$@"; do
+    case $arg in
+        --test)
+            RUN_TESTS=true
+            shift
+            ;;
+    esac
+done
+
 echo -e "${GREEN}========================================${NC}"
 echo -e "${GREEN}  8051 RTOS Build & Simulation Script${NC}"
 echo -e "${GREEN}========================================${NC}"
@@ -55,17 +66,29 @@ if [ ! -f "${FIRMWARE_IHX}" ]; then
     packihx ${FIRMWARE_HEX} > ${FIRMWARE_IHX} 2>/dev/null || cp ${FIRMWARE_HEX} ${FIRMWARE_IHX}
 fi
 
-# Step 4: Run simulation
-echo -e "${YELLOW}[4/5] Running ucSim (s51) simulation...${NC}"
+# Step 4: Run simulation or tests
+if [ "${RUN_TESTS}" = true ]; then
+    echo -e "${YELLOW}[4/5] Running test suite...${NC}"
+    echo ""
+    bash scripts/run_tests.sh
+    TEST_EXIT=$?
+    echo ""
+    if [ ${TEST_EXIT} -ne 0 ]; then
+        echo -e "${RED}Tests failed!${NC}"
+        exit 1
+    fi
+else
+    echo -e "${YELLOW}[4/5] Running ucSim (s51) simulation...${NC}"
 
-# Run simulation and capture output
-echo -e "step 200\nregs\nstat\nmem d 0x00 0x20\nquit" | \
-    timeout 10 s51 -p ${FIRMWARE_IHX} 2>&1 | tee ${LOG_FILE} | sed 's/\x1b\[[0-9;]*m//g'
+    # Run simulation and capture output
+    echo -e "step 200\nregs\nstat\nmem d 0x00 0x20\nquit" | \
+        timeout 10 s51 -p ${FIRMWARE_IHX} 2>&1 | tee ${LOG_FILE} | sed 's/\x1b\[[0-9;]*m//g'
+fi
 
 echo ""
 
 # Step 5: Summary
-echo -e "${YELLOW}[5/5] Simulation Summary:${NC}"
+echo -e "${YELLOW}[5/5] Summary:${NC}"
 echo "----------------------------------------"
 
 if [ -f "${LOG_FILE}" ]; then
@@ -80,5 +103,5 @@ fi
 
 echo ""
 echo -e "${GREEN}========================================${NC}"
-echo -e "${GREEN}  Simulation Complete${NC}"
+echo -e "${GREEN}  Complete${NC}"
 echo -e "${GREEN}========================================${NC}"
