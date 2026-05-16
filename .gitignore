@@ -12,3 +12,10 @@ sim_commands.txt
 # OS generated files
 .DS_Store
 Thumbs.db
+
+# Test build artifacts
+test/build/
+
+# Backup files
+*.bak
+*.disabled

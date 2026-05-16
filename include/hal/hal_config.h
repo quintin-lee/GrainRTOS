@@ -32,14 +32,19 @@
 #endif
 
 // Enable/disable features
-#define HAL_USE_QUEUE      1
-#define HAL_USE_EVENT      1
-#define HAL_USE_SEMAPHORE  1
+#define HAL_USE_QUEUE      0  // Set to 1 to enable message queue
+#define HAL_USE_EVENT      0  // Set to 1 to enable event groups
+#define HAL_USE_SEMAPHORE  0  // Set to 1 to enable semaphores
+#define HAL_USE_MUTEX      1  // Set to 1 to enable mutex with priority inheritance
+#define HAL_USE_SOFTWARE_TIMER  0  // Set to 1 to enable software timers (requires extra Flash)
 
 // Idle task power saving
 #define HAL_USE_IDLE_SLEEP 0  // Set to 1 to enable PCON idle mode
 
 // Watchdog support
 #define HAL_USE_WDT        0  // Set to 1 to enable watchdog feed hook
+
+// Stack canary (overflow detection)
+#define HAL_USE_STACK_CANARY  0  // Set to 1 to enable stack overflow detection
 
 #endif

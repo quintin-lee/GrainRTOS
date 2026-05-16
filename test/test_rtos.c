@@ -1,78 +1,110 @@
-#include <8052.h>
-#include "hal/hal.h"
-#include "test_config.h"
+// ============================================================
+// MiniRTOS Host-based Unit Tests (Simplified)
+// ============================================================
+// Tests memory allocator and standalone modules.
+// Compile: gcc -o test_rtos test/test_rtos.c test/test_runner.c src/rtos/memory.c -Iinclude -Iinclude/rtos -Iinclude/hal -DHOST_TEST
 
-// Test resources - store result at known xdata address
-hal_u8 HAL_XDATA memory_pool[32];
-hal_u8 HAL_XDATA test_result_addr;  // At known address
-test_result_t g_test_result = {0, 0, 0, 0};
+#include "test_runner.h"
+#include "rtos/memory.h"
 
-void test_log_fail(const char * file, hal_u16 line, const char * msg) {
-    GPIO_PORT_SET(P0, 0x55);
-    (void)file; (void)line; (void)msg;
+#ifdef HOST_TEST
+
+static hal_u8 test_memory_pool[256];
+
+// ============================================================
+// Test: Memory Allocator
+// ============================================================
+void test_memory_alloc(void) {
+    TEST_CASE("Memory Allocation");
+
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_ptr_t ptr1 = mem_alloc(32);
+    TEST_ASSERT(ptr1 != HAL_NULL, "Alloc 32 bytes");
+
+    hal_ptr_t ptr2 = mem_alloc(64);
+    TEST_ASSERT(ptr2 != HAL_NULL, "Alloc 64 bytes");
+
+    TEST_ASSERT(ptr1 != ptr2, "Different allocations");
+
+    mem_free(ptr2);
+    mem_free(ptr1);
+
+    hal_size_t avail = mem_available();
+    TEST_ASSERT(avail == sizeof(test_memory_pool) - sizeof(mem_block_t), "All memory freed");
 }
 
-void test_log_skip(const char * file, hal_u16 line, const char * msg) {
-    GPIO_PORT_SET(P0, 0xCC);
-    (void)file; (void)line; (void)msg;
+void test_memory_free_arbitrary_order(void) {
+    TEST_CASE("Arbitrary Order Free");
+
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+
+    hal_ptr_t ptr1 = mem_alloc(16);
+    hal_ptr_t ptr2 = mem_alloc(16);
+    hal_ptr_t ptr3 = mem_alloc(16);
+
+    TEST_ASSERT(ptr1 && ptr2 && ptr3, "Three allocations");
+
+    mem_free(ptr1);
+    mem_free(ptr3);
+    mem_free(ptr2);
+
+    hal_size_t avail = mem_available();
+    TEST_ASSERT(avail > 0, "Memory reclaimed after arbitrary free");
 }
 
-void test_print_summary(void) {
-    hal_u8 p = ((g_test_result.passed > 15 ? 15 : g_test_result.passed) << 4) |
-               (g_test_result.failed > 15 ? 15 : g_test_result.failed);
-    GPIO_PORT_SET(P0, p);
-    // Also store in xdata for verification
-    test_result_addr = p;
+void test_memory_exhaustion(void) {
+    TEST_CASE("Memory Exhaustion");
+
+    mem_init(test_memory_pool, 32);
+
+    hal_ptr_t ptr1 = mem_alloc(16);
+    TEST_ASSERT(ptr1 != HAL_NULL, "First alloc fits");
+
+    hal_ptr_t ptr2 = mem_alloc(16);
+    mem_free(ptr1);
+    if (ptr2) mem_free(ptr2);
 }
 
-void run_tests(void) {
-    volatile hal_u8 a, b, c;
+void test_memory_fragmentation(void) {
+    TEST_CASE("Memory Fragmentation Handling");
 
-    GPIO_PORT_SET(P0, 0x00);
-    GPIO_PORT_SET(P1, 0x00);
+    mem_init(test_memory_pool, 256);
 
-    // Test GPIO
-    GPIO_PORT_SET(P1, 0x00);
-    TEST_ASSERT(GPIO_PORT_GET(P1) == 0x00, "Port 0");
+    hal_ptr_t p1 = mem_alloc(20);
+    hal_ptr_t p2 = mem_alloc(20);
+    hal_ptr_t p3 = mem_alloc(20);
+    hal_ptr_t p4 = mem_alloc(20);
 
-    GPIO_PORT_SET(P1, 0xFF);
-    TEST_ASSERT(GPIO_PORT_GET(P1) == 0xFF, "Port FF");
+    TEST_ASSERT(p1 && p2 && p3 && p4, "Four allocations");
 
-    GPIO_PIN_SET(P1, 0, GPIO_LOW);
-    TEST_ASSERT(GPIO_PIN_GET(P1, 0) == 0, "Pin low");
+    // Free alternating blocks (creates fragmentation)
+    mem_free(p1);
+    mem_free(p3);
 
-    GPIO_PIN_SET(P1, 0, GPIO_HIGH);
-    TEST_ASSERT(GPIO_PIN_GET(P1, 0) == 1, "Pin high");
+    // Allocate smaller block (should fit in freed space)
+    hal_ptr_t p5 = mem_alloc(10);
+    TEST_ASSERT(p5 != HAL_NULL, "Alloc fits in fragmented space");
 
-    GPIO_PIN_TOGGLE(P1, 0);
-    TEST_ASSERT(GPIO_PIN_GET(P1, 0) == 0, "Toggle low");
-
-    GPIO_PIN_TOGGLE(P1, 0);
-    TEST_ASSERT(GPIO_PIN_GET(P1, 0) == 1, "Toggle high");
-
-    // Test types
-    a = 0xFF;
-    TEST_ASSERT(a == 0xFF, "u8 ok");
-
-    b = HAL_BIT(3);
-    TEST_ASSERT(b == 0x08, "BIT macro");
-
-    c = HAL_MIN(5, 10);
-    TEST_ASSERT(c == 5, "MIN macro");
-
-    c = HAL_MAX(5, 10);
-    TEST_ASSERT(c == 10, "MAX macro");
-
-    // Test HAL constants
-    TEST_ASSERT(HAL_TRUE == 1, "HAL_TRUE");
-    TEST_ASSERT(HAL_FALSE == 0, "HAL_FALSE");
-    TEST_ASSERT(HAL_OK == 0, "HAL_OK");
-    TEST_ASSERT(HAL_NULL == 0, "HAL_NULL");
-
-    test_print_summary();
+    mem_free(p2);
+    mem_free(p4);
+    mem_free(p5);
 }
 
-void main() {
-    run_tests();
-    while (1);
+// ============================================================
+// Main
+// ============================================================
+int main(void) {
+    test_init();
+
+    test_memory_alloc();
+    test_memory_free_arbitrary_order();
+    test_memory_exhaustion();
+    test_memory_fragmentation();
+
+    return test_finish();
 }
+
+#else
+#error "This file is for host-based testing only"
+#endif

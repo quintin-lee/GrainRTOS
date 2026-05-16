@@ -54,6 +54,10 @@ hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_si
         return HAL_TASK_ID_INVALID;
     }
 
+#ifdef HAL_USE_STACK_CANARY
+    mem_init_stack_canary(stack, stack_size);
+#endif
+
     // Initialize stack with context frame
     hal_context_init_stack(stack, stack_size, task_func);
 

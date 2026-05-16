@@ -1,6 +1,10 @@
 #include "kernel.h"
 #include "rtos/timer.h"
 
+#if HAL_USE_SOFTWARE_TIMER
+#include "rtos/software_timer.h"
+#endif
+
 // System tick counter
 volatile hal_tick_count_t system_ticks = 0;
 volatile hal_u8 tick_flag = 0;
@@ -16,6 +20,10 @@ void timer_process_ticks(void) {
             }
         }
     }
+
+#if HAL_USE_SOFTWARE_TIMER
+    sw_timer_process();
+#endif
 }
 
 // Timer0 ISR - generates system tick at TICK_HZ with preemptive scheduling
