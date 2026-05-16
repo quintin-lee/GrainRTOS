@@ -104,7 +104,7 @@ typedef struct {
 
 ### 3.2 调度器
 
-**算法:** 固定优先级轮询 + 同优先级轮转 + 抢占式上下文切换
+**算法:** 固定优先级 + 时间片轮转 (Time-Slice Round-Robin) + 抢占式上下文切换
 
 ```
 Timer0 ISR (100Hz):
@@ -123,11 +123,52 @@ start_rtos() 初始化:
 
 **调度规则:**
 1. 始终选择最高优先级 (数值最小) 的就绪任务
-2. 同优先级任务按轮转方式调度 (round-robin)
+2. 同优先级任务按时间片轮转方式调度 (round-robin)
 3. 仅当当前任务状态为 RUNNING 时才将其标记为 READY，避免错误唤醒 WAITING 任务
+
+**时间片轮转 (Time-Slice Round-Robin):**
+
+每个任务创建时分配一个时间片计数器 (`time_slice`)，初始值为 `HAL_TIME_SLICE`。
+每次 Timer0 ISR 触发调度时，当前 RUNNING 任务的时间片递减。当时间片耗尽 (归零) 时，
+调度器会寻找下一个同优先级的就绪任务并切换，实现同优先级任务间的公平调度。
+
+```
+时间片工作流程:
+  每次 tick ISR:
+    if (current_task.state == RUNNING && HAL_TIME_SLICE > 0):
+      current_task.time_slice--
+
+  调度决策:
+    for each candidate task:
+      if candidate.priority < current.priority:
+        switch → 更高优先级任务抢占
+      else if candidate.priority == current.priority &&
+              current.time_slice == 0:
+        switch → 时间片耗尽，轮转到同优先级下一任务
+
+  切换发生时:
+    next_task.time_slice = HAL_TIME_SLICE  // 重置时间片
+```
+
+**HAL_TIME_SLICE 配置:**
+
+在 `hal_config.h` 中配置时间片长度:
+
+```c
+#define HAL_TIME_SLICE  5  // 5 ticks = 50ms @ 100Hz
+```
+
+| 值 | 行为 |
+|----|------|
+| `> 0` | 启用时间片轮转，同优先级任务每 N ticks 轮转一次 |
+| `= 0` | 禁用时间片，纯优先级调度 (同优先级任务仅在阻塞时切换) |
+
+默认值 5 ticks 在 100Hz 系统节拍下等于 50ms，适合大多数 8051 应用场景。
+对于实时性要求更高的场景可减小该值；对于希望减少上下文切换开销的场景可增大该值。
 
 **抢占触发点:**
 - Timer0 ISR 周期抢占 (10ms)
+- Timer0 ISR 时间片耗尽抢占 (50ms 默认)
 - `task_yield()` 主动让出
 - `task_delay()` / `event_group_wait()` / `semaphore_wait()` 阻塞让出
 
@@ -465,6 +506,7 @@ bash scripts/run_host_tests.sh
 | HAL_MAX_TASKS | 4 | 最大任务数 |
 | HAL_MEM_POOL_SIZE | 64 | 内存池大小 |
 | HAL_STACK_SIZE | 32 | 任务栈大小 |
+| HAL_TIME_SLICE | 5 | 时间片长度 (ticks)，0=禁用 |
 
 ---
 
@@ -473,7 +515,6 @@ bash scripts/run_host_tests.sh
 | 限制 | 说明 | 影响 |
 |------|------|------|
 | 无栈保护 | 无硬件栈溢出检测 | 需合理设置栈大小 (可用 canary 软件检测) |
-| 同优先级轮转简单 | 同优先级任务按顺序轮转，无时间片 | 不支持基于时间片的公平调度 |
 | Flash 限制 | 8KB Flash 限制功能扩展 | 需通过 hal_config.h 按需启用模块 |
 | 单地址空间 | 8051 无 MPU/MMU | 无内存保护，任务可互相干扰 |
 
@@ -492,5 +533,5 @@ bash scripts/run_host_tests.sh
 | P4 | Host-based 单元测试 | 中 | ✅ 已完成 |
 | P4 | 同优先级轮转调度 | 低 | ✅ 已完成 |
 | P4 | TCB stack_base 修复 | 低 | ✅ 已完成 |
-| P5 | 软件定时器 (Flash 优化) | 中 | 待办 |
-| P5 | 完整 IPC 模块 (Queue/Event/Semaphore) | 中 | 待办 |
+| P4 | 时间片轮转调度 (Time-Slice) | 中 | ✅ 已完成 |
+| P5 | 完整 IPC 模块 (Queue/Event/Semaphore) | 中 | ✅ 已完成 |

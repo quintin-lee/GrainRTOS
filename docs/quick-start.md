@@ -220,6 +220,7 @@ void main(void) {
 #define HAL_MAX_TASKS     4            // 最大任务数
 #define HAL_MEM_POOL_SIZE 64           // 内存池大小
 #define HAL_STACK_SIZE    32           // 任务栈大小
+#define HAL_TIME_SLICE    5            // 时间片长度 (ticks)，0=禁用
 
 // 功能开关 (按需启用以节省 Flash)
 #define HAL_USE_QUEUE           0      // 消息队列
@@ -233,6 +234,148 @@ void main(void) {
 ```
 
 > 启用模块后，需在 `platformio.ini` 的 `build_src_filter` 中移除对应的排除项。
+
+## 故障排除
+
+### Flash 内存不足
+
+**症状:** 编译失败，提示 `Insufficient ROM/EPROM/FLASH memory` 或 Flash 使用超过 8KB。
+
+**原因:** 8051 (STC89C52RC) 仅有 8KB Flash，启用过多模块会导致代码超出限制。
+
+**解决方法:**
+
+1. **禁用不需要的模块** — 在 `hal_config.h` 中将不用的功能开关设为 0:
+   ```c
+   #define HAL_USE_QUEUE           0
+   #define HAL_USE_EVENT           0
+   #define HAL_USE_SEMAPHORE       0
+   #define HAL_USE_SOFTWARE_TIMER  0
+   ```
+
+2. **更新 `platformio.ini`** — 确保 `build_src_filter` 排除未启用的源文件:
+   ```ini
+   build_src_filter =
+     +<*>
+     -<rtos/queue.c>
+     -<rtos/event.c>
+     -<rtos/semaphore.c>
+     -<rtos/software_timer.c>
+   ```
+
+3. **减小内存池和栈大小** — 如果 RAM 也紧张:
+   ```c
+   #define HAL_MEM_POOL_SIZE 48   // 从 64 减小
+   #define HAL_STACK_SIZE    24   // 从 32 减小
+   ```
+
+4. **检查当前 Flash 使用** — 编译后查看输出:
+   ```
+   Flash: [======    ]  68.5% (used 5615 bytes from 8192 bytes)
+   ```
+
+### 栈溢出检测
+
+**症状:** 系统行为异常、任务崩溃、数据被覆盖，但无明显错误提示。
+
+**原因:** 任务栈大小不足，局部变量或函数调用链过深导致栈溢出。
+
+**解决方法:**
+
+1. **启用 Canary 检测** — 在 `hal_config.h` 中:
+   ```c
+   #define HAL_USE_STACK_CANARY  1
+   ```
+
+2. **定期检查栈状态** — 在调试任务中调用:
+   ```c
+   if (!mem_check_stack_canary(task_stack, STACK_SIZE)) {
+       // 栈溢出! 增大 HAL_STACK_SIZE
+   }
+   ```
+
+3. **增大栈大小** — 如果检测到溢出:
+   ```c
+   #define HAL_STACK_SIZE  48  // 从 32 增加到 48
+   ```
+
+4. **Canary 原理:** 任务创建时栈填充 `0xA5`，检查时如果发现 `0xA5` 被覆盖，说明栈已溢出。
+
+### 优先级反转
+
+**症状:** 高优先级任务长时间无法执行，系统响应延迟。
+
+**原因:** 低优先级任务持有共享资源锁，中优先级任务抢占了低优先级任务，导致高优先级任务间接被阻塞。
+
+```
+优先级反转场景:
+  Task_L (低优先级) 持有 mutex
+  Task_H (高优先级) 等待 mutex → 阻塞
+  Task_M (中优先级) 抢占 Task_L → Task_H 无法获得 mutex
+```
+
+**解决方法:**
+
+1. **使用互斥量 (Mutex)** — 启用 `HAL_USE_MUTEX = 1`，使用 `mutex_take()` / `mutex_give()` 保护共享资源:
+   ```c
+   mutex_t HAL_XDATA shared_mutex;
+   mutex_init(&shared_mutex);
+
+   // 在任务中:
+   if (mutex_take(&shared_mutex)) {
+       // 访问共享资源
+       mutex_give(&shared_mutex);
+   }
+   ```
+
+2. **优先级继承机制** — MiniRTOS 的互斥量内置优先级继承:
+   - 当高优先级任务等待 mutex 时，自动提升持有者的优先级
+   - 持有者释放 mutex 后，恢复原始优先级
+   - 确保持有者不被中优先级任务抢占
+
+3. **避免嵌套锁** — 不要在持有 mutex 时再获取另一个 mutex，可能导致死锁。
+
+### 如何启用/禁用模块
+
+**步骤:**
+
+1. **修改 `hal_config.h`** — 设置功能开关:
+   ```c
+   #define HAL_USE_QUEUE     1  // 启用队列
+   #define HAL_USE_EVENT     1  // 启用事件组
+   ```
+
+2. **修改 `platformio.ini`** — 移除对应源文件的排除:
+   ```ini
+   build_src_filter =
+     +<*>
+     ; 移除 -<rtos/queue.c> 以启用队列
+     ; 移除 -<rtos/event.c> 以启用事件组
+     -<rtos/semaphore.c>
+     -<rtos/software_timer.c>
+   ```
+
+3. **重新编译** — 运行 `pio run` 检查 Flash 使用:
+   ```bash
+   pio run
+   ```
+
+4. **验证功能** — 运行单元测试确保模块正常工作:
+   ```bash
+   bash scripts/run_host_tests.sh
+   ```
+
+**模块 Flash 占用参考:**
+
+| 模块 | 约占用 Flash |
+|------|-------------|
+| 内核 (kernel + timer + memory) | ~3KB |
+| HAL (context switch) | ~1.5KB |
+| Mutex | ~0.5KB |
+| Queue | ~0.8KB |
+| Event | ~0.6KB |
+| Semaphore | ~0.4KB |
+| Software Timer | ~0.7KB |
 
 ## 下一步
 
