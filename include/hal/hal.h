@@ -57,4 +57,13 @@ hal_tick_count_t hal_get_tick_count(void);
 
 #define hal_enter_idle() HAL_ENTER_IDLE()
 
+// ============================================================
+// HAL API - Context Switching
+// ============================================================
+
+void hal_context_save(void);
+void hal_context_restore(void);
+void hal_context_switch(void);
+void hal_context_init_stack(hal_u8 HAL_XDATA * stack, hal_size_t stack_size, hal_func_ptr_t task_func);
+
 #endif

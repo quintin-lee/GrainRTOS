@@ -32,10 +32,10 @@ void timer0_isr(void) HAL_INTERRUPT HAL_ISR_TIMER0 {
     // Preemptive context switch
     if (rtos_running && num_tasks > 1) {
         // Save current task context
-        context_save();
+        hal_context_save();
 
         // Perform context switch (saves SP, runs scheduler, restores next task)
-        context_switch();
+        hal_context_switch();
     }
 }
 

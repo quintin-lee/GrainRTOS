@@ -1,4 +1,5 @@
-#include "kernel.h"
+#include "hal/hal.h"
+#include "rtos/kernel.h"
 
 // ============================================================
 // Context Switch for 8051 (SDCC)
@@ -23,7 +24,7 @@
 
 // Save current task context (called from ISR)
 // Pushes ACC, B, PSW, DPL, DPH, R0-R7 onto current task's stack
-void context_save(void) __naked {
+void hal_context_save(void) __naked {
     __asm
         push acc
         push b
@@ -44,7 +45,7 @@ void context_save(void) __naked {
 
 // Restore next task context (called from ISR)
 // Pops R7-R0, DPH, DPL, PSW, B, ACC from next task's stack
-void context_restore(void) __naked {
+void hal_context_restore(void) __naked {
     __asm
         pop ar7
         pop ar6
@@ -68,7 +69,12 @@ void context_restore(void) __naked {
 // 2. Run scheduler to pick next task
 // 3. Load next task's SP
 // 4. Restore next task's context
-void context_switch(void) {
+void hal_context_switch(void) {
+    // Declare external symbols from kernel.c
+    extern tcb_t task_table[];
+    extern hal_task_id_t current_task;
+    extern void scheduler(void);
+    
     // Save current SP (points to saved context)
     task_table[current_task].stack_ptr = (hal_u8 HAL_XDATA *)SP;
 
@@ -79,12 +85,12 @@ void context_switch(void) {
     SP = (hal_u8)(task_table[current_task].stack_ptr);
 
     // Restore next task's context
-    context_restore();
+    hal_context_restore();
 }
 
 // Initialize task stack for first execution
 // Sets up a fake context frame that will "return" to task_func
-void context_init_stack(hal_u8 HAL_XDATA * stack, hal_size_t stack_size, task_func_t task_func) {
+void hal_context_init_stack(hal_u8 HAL_XDATA * stack, hal_size_t stack_size, hal_func_ptr_t task_func) {
     hal_u8 HAL_XDATA * sp;
     hal_u16 func_addr;
 

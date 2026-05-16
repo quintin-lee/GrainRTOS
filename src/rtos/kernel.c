@@ -55,10 +55,9 @@ hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_si
     }
 
     // Initialize stack with context frame
-    context_init_stack(stack, stack_size, task_func);
+    hal_context_init_stack(stack, stack_size, task_func);
 
     // Set stack pointer to the initialized position
-    // context_init_stack sets up the frame, we need to set SP correctly
     // The frame pushes 13 bytes, so SP should point to the last item
     task_table[i].stack_ptr = stack + stack_size - 1 - 12;  // 13 bytes pushed (indices 0-12)
     task_table[i].stack_size = stack_size;
@@ -144,9 +143,9 @@ void task_delay(hal_tick_t ticks) {
 // Yield CPU (tr preemptive context switch)
 void task_yield(void) {
     // Save current context
-    context_save();
+    hal_context_save();
     // Switch to next task
-    context_switch();
+    hal_context_switch();
 }
 
 // Set task priority
@@ -213,7 +212,7 @@ void start_rtos(void) {
 
     // Load first task's stack and jump to it
     SP = (hal_u8)(task_table[current_task].stack_ptr);
-    context_restore();
+    hal_context_restore();
 
     // Should never reach here (context_restore jumps to first task)
     while (rtos_running) {
