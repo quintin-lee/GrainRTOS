@@ -8,10 +8,7 @@
 // portability across different MCUs and compilers.
 
 #include "hal/hal_config.h"
-
-// ============================================================
-// Compiler/Architecture Abstraction
-// ============================================================
+#include "hal/hal_types.h"
 
 // Include compiler-specific definitions
 #if defined(__SDCC) || defined(SDCC)
@@ -29,47 +26,34 @@
 // HAL API - Timer
 // ============================================================
 
-// Initialize system tick timer
 void hal_timer_init(void);
-
-// Timer interrupt handler (called by ISR)
 void hal_timer_isr(void);
-
-// Get current tick count
-unsigned long hal_get_tick_count(void);
+hal_tick_count_t hal_get_tick_count(void);
 
 // ============================================================
 // HAL API - Critical Sections
 // ============================================================
 
-// Enter critical section (disable interrupts)
 #define hal_enter_critical() HAL_ENTER_CRITICAL()
-
-// Exit critical section (enable interrupts)
 #define hal_exit_critical()  HAL_EXIT_CRITICAL()
 
 // ============================================================
-// HAL API - GPIO (Optional)
+// HAL API - GPIO
 // ============================================================
 
-// Set port output
 #define hal_port_set(port, value)   HAL_PORT_SET(port, value)
-
-// Read port input
 #define hal_port_read(port)         HAL_PORT_READ(port)
 
 // ============================================================
-// HAL API - Watchdog (Optional)
+// HAL API - Watchdog
 // ============================================================
 
-// Feed watchdog
 #define hal_wdt_feed() HAL_WDT_FEED()
 
 // ============================================================
 // HAL API - Power Management
 // ============================================================
 
-// Enter idle/sleep mode
 #define hal_enter_idle() HAL_ENTER_IDLE()
 
 #endif

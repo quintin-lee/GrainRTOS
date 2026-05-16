@@ -5,22 +5,22 @@
 
 // Message queue - optimized for power-of-2 sizes
 typedef struct {
-    unsigned char HAL_XDATA * buffer;
-    unsigned char size_mask;
-    unsigned char front;
-    unsigned char rear;
-    unsigned char count;
-    unsigned char max_count;
+    hal_u8 HAL_XDATA * buffer;
+    hal_u8 size_mask;
+    hal_u8 front;
+    hal_u8 rear;
+    hal_u8 count;
+    hal_u8 max_count;
 } queue_t;
 
 // Queue functions
-void queue_init(queue_t HAL_XDATA * queue, unsigned char HAL_XDATA * buffer, unsigned char size);
-unsigned char queue_send(queue_t HAL_XDATA * queue, unsigned char data);
-unsigned char queue_receive(queue_t HAL_XDATA * queue, unsigned char * data);
-unsigned char queue_send_timeout(queue_t HAL_XDATA * queue, unsigned char data, unsigned char timeout_ticks);
-unsigned char queue_receive_timeout(queue_t HAL_XDATA * queue, unsigned char * data, unsigned char timeout_ticks);
-unsigned char queue_empty(queue_t HAL_XDATA * queue);
-unsigned char queue_full(queue_t HAL_XDATA * queue);
-unsigned char queue_count(queue_t HAL_XDATA * queue);
+void queue_init(queue_t HAL_XDATA * queue, hal_u8 HAL_XDATA * buffer, hal_u8 size);
+hal_u8 queue_send(queue_t HAL_XDATA * queue, hal_u8 data);
+hal_u8 queue_receive(queue_t HAL_XDATA * queue, hal_u8 * data);
+hal_u8 queue_send_timeout(queue_t HAL_XDATA * queue, hal_u8 data, hal_tick_t timeout_ticks);
+hal_u8 queue_receive_timeout(queue_t HAL_XDATA * queue, hal_u8 * data, hal_tick_t timeout_ticks);
+hal_u8 queue_empty(queue_t HAL_XDATA * queue);
+hal_u8 queue_full(queue_t HAL_XDATA * queue);
+hal_u8 queue_count(queue_t HAL_XDATA * queue);
 
 #endif

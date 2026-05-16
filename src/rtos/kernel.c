@@ -4,17 +4,17 @@
 
 // Global variables
 tcb_t HAL_XDATA task_table[MAX_TASKS];
-unsigned char current_task = 0;
-unsigned char num_tasks = 0;
-unsigned char rtos_running = 0;
+hal_task_id_t current_task = 0;
+hal_u8 num_tasks = 0;
+hal_u8 rtos_running = 0;
 
 // Tick processing (called from Timer0 ISR)
 static void process_ticks(void) {
-    unsigned char i;
+    hal_u8 i;
     for (i = 0; i < num_tasks; i++) {
         if (task_table[i].state == TASK_WAITING && task_table[i].delay_ticks > 0) {
             task_table[i].delay_ticks--;
-            if (task_table[i].delay_ticks == 0 && task_table[i].wait_eg == (event_group_t HAL_XDATA *)0) {
+            if (task_table[i].delay_ticks == 0 && task_table[i].wait_eg == (event_group_t HAL_XDATA *)HAL_NULL) {
                 task_table[i].state = TASK_READY;
             }
         }
@@ -23,19 +23,19 @@ static void process_ticks(void) {
 
 // Initialize kernel
 void kernel_init(void) {
-    unsigned char i;
+    hal_u8 i;
 
     for (i = 0; i < MAX_TASKS; i++) {
         task_table[i].id = i;
         task_table[i].state = TASK_DELETED;
-        task_table[i].priority = PRIORITY_IDLE;
+        task_table[i].priority = HAL_PRIORITY_IDLE;
         task_table[i].delay_ticks = 0;
-        task_table[i].wait_eg = (event_group_t HAL_XDATA *)0;
+        task_table[i].wait_eg = (event_group_t HAL_XDATA *)HAL_NULL;
         task_table[i].wait_eg_flags = 0;
         task_table[i].wait_eg_mode = EVENT_WAIT_ANY;
-        task_table[i].stack_ptr = (unsigned char HAL_XDATA *)0;
+        task_table[i].stack_ptr = (hal_u8 HAL_XDATA *)HAL_NULL;
         task_table[i].stack_size = 0;
-        task_table[i].task_func = (task_func_t)0;
+        task_table[i].task_func = (task_func_t)HAL_NULL;
     }
 
     current_task = 0;
@@ -44,27 +44,27 @@ void kernel_init(void) {
 }
 
 // Create task
-unsigned char task_create(task_func_t task_func, unsigned char priority, unsigned int stack_size) {
-    unsigned char i;
-    unsigned char HAL_XDATA * stack;
+hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_size_t stack_size) {
+    hal_u8 i;
+    hal_u8 HAL_XDATA * stack;
 
     ENTER_CRITICAL();
 
     for (i = 0; i < MAX_TASKS; i++) {
-        if (task_table[i].state == TASK_DELETED || task_table[i].task_func == (task_func_t)0) {
+        if (task_table[i].state == TASK_DELETED || task_table[i].task_func == (task_func_t)HAL_NULL) {
             break;
         }
     }
 
     if (i >= MAX_TASKS) {
         EXIT_CRITICAL();
-        return 0xFF;
+        return HAL_TASK_ID_INVALID;
     }
 
-    stack = (unsigned char HAL_XDATA *)mem_alloc(stack_size);
-    if (stack == (unsigned char HAL_XDATA *)0) {
+    stack = (hal_u8 HAL_XDATA *)mem_alloc(stack_size);
+    if (stack == (hal_u8 HAL_XDATA *)HAL_NULL) {
         EXIT_CRITICAL();
-        return 0xFE;
+        return HAL_TASK_ID_INVALID;
     }
 
     for (i = 0; i < stack_size; i++) {
@@ -77,7 +77,7 @@ unsigned char task_create(task_func_t task_func, unsigned char priority, unsigne
     task_table[i].state = TASK_READY;
     task_table[i].priority = priority;
     task_table[i].delay_ticks = 0;
-    task_table[i].wait_eg = (event_group_t HAL_XDATA *)0;
+    task_table[i].wait_eg = (event_group_t HAL_XDATA *)HAL_NULL;
     task_table[i].wait_eg_flags = 0;
     task_table[i].wait_eg_mode = EVENT_WAIT_ANY;
     task_table[i].task_func = task_func;
@@ -91,9 +91,9 @@ unsigned char task_create(task_func_t task_func, unsigned char priority, unsigne
 }
 
 // Suspend task
-void task_suspend(unsigned char task_id) {
+void task_suspend(hal_task_id_t task_id) {
     ENTER_CRITICAL();
-    if (task_id < num_tasks && task_table[task_id].task_func != (task_func_t)0) {
+    if (task_id < num_tasks && task_table[task_id].task_func != (task_func_t)HAL_NULL) {
         if (task_table[task_id].state == TASK_RUNNING && task_id == current_task) {
             task_table[task_id].state = TASK_SUSPENDED;
             scheduler();
@@ -105,32 +105,32 @@ void task_suspend(unsigned char task_id) {
 }
 
 // Resume task
-void task_resume(unsigned char task_id) {
+void task_resume(hal_task_id_t task_id) {
     ENTER_CRITICAL();
-    if (task_id < num_tasks && task_table[task_id].task_func != (task_func_t)0) {
+    if (task_id < num_tasks && task_table[task_id].task_func != (task_func_t)HAL_NULL) {
         if (task_table[task_id].state == TASK_SUSPENDED) {
             task_table[task_id].state = TASK_READY;
             task_table[task_id].delay_ticks = 0;
-            task_table[task_id].wait_eg = (event_group_t HAL_XDATA *)0;
+            task_table[task_id].wait_eg = (event_group_t HAL_XDATA *)HAL_NULL;
         }
     }
     EXIT_CRITICAL();
 }
 
 // Delete task
-void task_delete(unsigned char task_id) {
+void task_delete(hal_task_id_t task_id) {
     ENTER_CRITICAL();
-    if (task_id < num_tasks && task_table[task_id].task_func != (task_func_t)0) {
-        if (task_table[task_id].stack_ptr != (unsigned char HAL_XDATA *)0) {
+    if (task_id < num_tasks && task_table[task_id].task_func != (task_func_t)HAL_NULL) {
+        if (task_table[task_id].stack_ptr != (hal_u8 HAL_XDATA *)HAL_NULL) {
             mem_free(task_table[task_id].stack_ptr);
         }
 
         task_table[task_id].state = TASK_DELETED;
-        task_table[task_id].task_func = (task_func_t)0;
-        task_table[task_id].stack_ptr = (unsigned char HAL_XDATA *)0;
+        task_table[task_id].task_func = (task_func_t)HAL_NULL;
+        task_table[task_id].stack_ptr = (hal_u8 HAL_XDATA *)HAL_NULL;
         task_table[task_id].stack_size = 0;
         task_table[task_id].delay_ticks = 0;
-        task_table[task_id].wait_eg = (event_group_t HAL_XDATA *)0;
+        task_table[task_id].wait_eg = (event_group_t HAL_XDATA *)HAL_NULL;
 
         if (task_id == current_task && rtos_running) {
             scheduler();
@@ -140,7 +140,7 @@ void task_delete(unsigned char task_id) {
 }
 
 // Delay task
-void task_delay(unsigned char ticks) {
+void task_delay(hal_tick_t ticks) {
     if (ticks == 0) return;
 
     ENTER_CRITICAL();
@@ -157,10 +157,10 @@ void task_yield(void) {
 }
 
 // Set task priority
-unsigned char task_set_priority(unsigned char task_id, unsigned char priority) {
-    unsigned char old_priority;
-    if (task_id >= num_tasks || task_table[task_id].task_func == (task_func_t)0) {
-        return 0xFF;
+hal_priority_t task_set_priority(hal_task_id_t task_id, hal_priority_t priority) {
+    hal_priority_t old_priority;
+    if (task_id >= num_tasks || task_table[task_id].task_func == (task_func_t)HAL_NULL) {
+        return HAL_PRIORITY_IDLE;
     }
     ENTER_CRITICAL();
     old_priority = task_table[task_id].priority;
@@ -171,15 +171,15 @@ unsigned char task_set_priority(unsigned char task_id, unsigned char priority) {
 
 // Priority-based scheduler
 void scheduler(void) {
-    unsigned char next_task = current_task;
-    unsigned char i;
-    unsigned char best_priority = task_table[current_task].priority;
-    unsigned char found = 0;
+    hal_task_id_t next_task = current_task;
+    hal_u8 i;
+    hal_priority_t best_priority = task_table[current_task].priority;
+    hal_u8 found = 0;
 
     ENTER_CRITICAL();
 
     for (i = 0; i < num_tasks; i++) {
-        unsigned char candidate = (current_task + 1 + i) % num_tasks;
+        hal_task_id_t candidate = (current_task + 1 + i) % num_tasks;
         if (task_table[candidate].state == TASK_READY) {
             if (task_table[candidate].priority < best_priority) {
                 best_priority = task_table[candidate].priority;
@@ -193,8 +193,8 @@ void scheduler(void) {
         task_table[current_task].state = TASK_READY;
         task_table[next_task].state = TASK_RUNNING;
 
-        task_table[current_task].stack_ptr = (unsigned char HAL_XDATA *)SP;
-        SP = (unsigned char)(task_table[next_task].stack_ptr);
+        task_table[current_task].stack_ptr = (hal_u8 HAL_XDATA *)SP;
+        SP = (hal_u8)(task_table[next_task].stack_ptr);
 
         current_task = next_task;
     }
@@ -204,7 +204,7 @@ void scheduler(void) {
 
 // Start RTOS
 void start_rtos(void) {
-    unsigned char i;
+    hal_u8 i;
 
     if (num_tasks == 0) return;
 
@@ -222,15 +222,15 @@ void start_rtos(void) {
 
     while (rtos_running) {
         for (i = 0; i < num_tasks; i++) {
-            if (task_table[i].state == TASK_READY && task_table[i].task_func != (task_func_t)0) {
+            if (task_table[i].state == TASK_READY && task_table[i].task_func != (task_func_t)HAL_NULL) {
                 current_task = i;
                 task_table[i].state = TASK_RUNNING;
 
-                task_table[i].stack_ptr = (unsigned char HAL_XDATA *)SP;
+                task_table[i].stack_ptr = (hal_u8 HAL_XDATA *)SP;
                 task_table[i].task_func();
                 task_table[i].state = TASK_READY;
 
-                SP = (unsigned char)(task_table[i].stack_ptr);
+                SP = (hal_u8)(task_table[i].stack_ptr);
                 scheduler();
             }
         }
@@ -242,8 +242,8 @@ void start_rtos(void) {
 }
 
 // Utility functions
-unsigned char get_task_state(unsigned char task_id) {
-    unsigned char state;
+hal_u8 get_task_state(hal_task_id_t task_id) {
+    hal_u8 state;
     if (task_id >= num_tasks) return TASK_DELETED;
     ENTER_CRITICAL();
     state = task_table[task_id].state;
@@ -251,6 +251,6 @@ unsigned char get_task_state(unsigned char task_id) {
     return state;
 }
 
-unsigned char get_num_tasks(void) {
+hal_u8 get_num_tasks(void) {
     return num_tasks;
 }

@@ -4,8 +4,8 @@
 // Application configuration (uses HAL defaults if not defined)
 #define APP_STACK_SIZE HAL_STACK_SIZE
 
-unsigned char HAL_XDATA memory_pool[HAL_MEM_POOL_SIZE];
-unsigned char HAL_XDATA queue_buffer[4];
+hal_u8 HAL_XDATA memory_pool[HAL_MEM_POOL_SIZE];
+hal_u8 HAL_XDATA queue_buffer[4];
 queue_t HAL_XDATA msg_queue;
 
 event_group_t HAL_XDATA button_event;
@@ -13,7 +13,7 @@ semaphore_t HAL_XDATA data_sem;
 
 // Task 1: LED blink (high priority)
 void task1_led_blink(void) {
-    static unsigned char HAL_XDATA led_on = 0;
+    static hal_u8 HAL_XDATA led_on = 0;
 
     P1 = led_on ? 0xFF : 0x00;
     led_on = !led_on;
@@ -23,7 +23,7 @@ void task1_led_blink(void) {
 
 // Task 2: Producer - generates data periodically
 void task2_producer(void) {
-    static unsigned char HAL_XDATA count = 0;
+    static hal_u8 HAL_XDATA count = 0;
 
     if (!queue_full(&msg_queue)) {
         queue_send(&msg_queue, count);
@@ -40,7 +40,7 @@ void task2_producer(void) {
 
 // Task 3: Consumer - processes data when available
 void task3_consumer(void) {
-    unsigned char data;
+    hal_u8 data;
 
     if (sem_take(&data_sem)) {
         if (queue_receive(&msg_queue, &data)) {
@@ -55,8 +55,8 @@ void task3_consumer(void) {
 
 // Task 4: Monitor - reports system status
 void task4_monitor(void) {
-    static unsigned long HAL_XDATA last_tick = 0;
-    unsigned long now;
+    static hal_tick_count_t HAL_XDATA last_tick = 0;
+    hal_tick_count_t now;
 
     now = get_tick_count();
     if (now - last_tick >= 500) {
@@ -76,10 +76,10 @@ void main() {
     sem_init(&data_sem, 0, 10);
 
     // Create tasks
-    task_create(task1_led_blink, PRIORITY_HIGH, APP_STACK_SIZE);
-    task_create(task2_producer, PRIORITY_NORMAL, APP_STACK_SIZE);
-    task_create(task3_consumer, PRIORITY_NORMAL, APP_STACK_SIZE);
-    task_create(task4_monitor, PRIORITY_LOW, APP_STACK_SIZE);
+    task_create(task1_led_blink, HAL_PRIORITY_HIGH, APP_STACK_SIZE);
+    task_create(task2_producer, HAL_PRIORITY_NORMAL, APP_STACK_SIZE);
+    task_create(task3_consumer, HAL_PRIORITY_NORMAL, APP_STACK_SIZE);
+    task_create(task4_monitor, HAL_PRIORITY_LOW, APP_STACK_SIZE);
 
     // Start scheduler
     start_rtos();

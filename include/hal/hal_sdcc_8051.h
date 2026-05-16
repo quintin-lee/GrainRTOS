@@ -15,7 +15,7 @@
 #define HAL_XDATA       __xdata
 #define HAL_IDATA       __idata
 #define HAL_DATA        __data
-#define HAL_BIT         __bit
+#define HAL_BIT_TYPE    __bit
 #define HAL_INTERRUPT   __interrupt
 
 // ============================================================

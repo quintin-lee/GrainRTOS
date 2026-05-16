@@ -10,12 +10,6 @@
 #define TASK_SUSPENDED 3
 #define TASK_DELETED   4
 
-// Task priorities (lower number = higher priority)
-#define PRIORITY_HIGH   0
-#define PRIORITY_NORMAL 1
-#define PRIORITY_LOW    2
-#define PRIORITY_IDLE   3
-
 // Event wait modes
 #define EVENT_WAIT_ANY 0
 #define EVENT_WAIT_ALL 1
@@ -33,52 +27,52 @@
 
 // Event flag group
 typedef struct {
-    unsigned char flags;
+    hal_u8 flags;
 } event_group_t;
 
 // Semaphore
 typedef struct {
-    unsigned char count;
-    unsigned char max_count;
+    hal_u8 count;
+    hal_u8 max_count;
 } semaphore_t;
 
 // Function pointer type for tasks
-typedef void (*task_func_t)(void);
+typedef hal_func_ptr_t task_func_t;
 
 // Task control block (TCB)
 typedef struct {
-    unsigned char id;
-    unsigned char state;
-    unsigned char priority;
-    unsigned char delay_ticks;
+    hal_task_id_t id;
+    hal_u8 state;
+    hal_priority_t priority;
+    hal_tick_t delay_ticks;
     event_group_t HAL_XDATA * wait_eg;
-    unsigned char wait_eg_flags;
-    unsigned char wait_eg_mode;
-    unsigned char HAL_XDATA * stack_ptr;
-    unsigned int stack_size;
+    hal_u8 wait_eg_flags;
+    hal_u8 wait_eg_mode;
+    hal_u8 HAL_XDATA * stack_ptr;
+    hal_size_t stack_size;
     task_func_t task_func;
 } tcb_t;
 
 // Kernel functions
 void kernel_init(void);
-unsigned char task_create(task_func_t task_func, unsigned char priority, unsigned int stack_size);
-void task_suspend(unsigned char task_id);
-void task_resume(unsigned char task_id);
-void task_delete(unsigned char task_id);
-void task_delay(unsigned char ticks);
+hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_size_t stack_size);
+void task_suspend(hal_task_id_t task_id);
+void task_resume(hal_task_id_t task_id);
+void task_delete(hal_task_id_t task_id);
+void task_delay(hal_tick_t ticks);
 void task_yield(void);
-unsigned char task_set_priority(unsigned char task_id, unsigned char priority);
+hal_priority_t task_set_priority(hal_task_id_t task_id, hal_priority_t priority);
 void scheduler(void);
 void start_rtos(void);
 
 // Utility functions
-unsigned char get_task_state(unsigned char task_id);
-unsigned char get_num_tasks(void);
+hal_u8 get_task_state(hal_task_id_t task_id);
+hal_u8 get_num_tasks(void);
 
 // Internal access (for other modules)
 extern tcb_t HAL_XDATA task_table[MAX_TASKS];
-extern unsigned char current_task;
-extern unsigned char num_tasks;
-extern unsigned char rtos_running;
+extern hal_task_id_t current_task;
+extern hal_u8 num_tasks;
+extern hal_u8 rtos_running;
 
 #endif
