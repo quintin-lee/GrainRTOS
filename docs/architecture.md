@@ -408,6 +408,7 @@ include/hal/
 
 src/hal/
 ├── context_sdcc_8051.c # SDCC 8051 上下文切换实现
+├── context_keil_8051.c # Keil C51 上下文切换实现
 ├── context_iar_8051.c  # IAR 8051 上下文切换实现
 └── context_stm32.c     # STM32 (Cortex-M) PendSV 上下文切换
 

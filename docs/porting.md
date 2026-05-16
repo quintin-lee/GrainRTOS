@@ -19,6 +19,7 @@ include/hal/
 
 src/hal/
 ├── context_sdcc_8051.c # SDCC 8051 上下文切换实现
+├── context_keil_8051.c # Keil C51 上下文切换实现
 └── context_stm32.c     # STM32 (Cortex-M) PendSV 上下文切换
 ```
 
@@ -283,6 +284,41 @@ Keil 与 SDCC 语法略有不同：
 #define HAL_BIT_TYPE    bit
 #define HAL_INTERRUPT   interrupt
 ```
+
+**上下文切换实现 (`src/hal/context_keil_8051.c`):**
+
+Keil C51 使用 `#pragma asm` / `#pragma endasm` 进行内联汇编，并使用 `#pragma NOAREGS` 防止寄存器优化：
+
+```c
+#pragma NOAREGS
+void hal_context_save(void) {
+    #pragma asm
+        push acc
+        push b
+        push psw
+        push dpl
+        push dph
+        push ar0
+        push ar1
+        push ar2
+        push ar3
+        push ar4
+        push ar5
+        push ar6
+        push ar7
+    #pragma endasm
+}
+```
+
+**Keil 项目配置步骤:**
+
+1. 打开 Keil uVision
+2. 创建新项目，添加 `src/` 目录下的源文件
+3. 添加包含路径: `include/`, `include/rtos/`, `include/hal/`
+4. 在预处理器定义中添加 `__KEIL__` 或 `__C51__`
+5. 使用目标 MCU 的 Keil 链接器配置
+6. 确保包含 `src/hal/context_keil_8051.c` (而非 SDCC 版本)
+7. 在 C51 编译器设置中启用 `#pragma asm` 支持 (默认可能关闭)
 
 ### IAR 8051 移植
 
