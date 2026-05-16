@@ -2,10 +2,22 @@
 #define HAL_STM32_H
 
 // ============================================================
-// HAL for STM32 (Cortex-M) using ARM GCC
+// HAL for STM32 (Cortex-M) using STM32Cube Framework
 // ============================================================
 
 #include <stdint.h>
+#include <stddef.h>
+
+// Include STM32 device header
+#if defined(STM32F103xB)
+    #include "stm32f1xx.h"
+#elif defined(STM32F407xx)
+    #include "stm32f4xx.h"
+#else
+    #warning "Unknown STM32 device, using STM32F103xB defaults"
+    #include "stm32f1xx.h"
+    #define STM32F103xB
+#endif
 
 // ============================================================
 // Compiler Keywords (Cortex-M has unified address space)
@@ -91,15 +103,31 @@ typedef hal_u8    hal_priority_t;
 #define HAL_NULL             ((void*)0)
 
 // ============================================================
+// Priority Levels
+// ============================================================
+
+#define HAL_PRIORITY_HIGHEST  ((hal_priority_t)0)
+#define HAL_PRIORITY_HIGH     ((hal_priority_t)1)
+#define HAL_PRIORITY_NORMAL   ((hal_priority_t)2)
+#define HAL_PRIORITY_LOW      ((hal_priority_t)3)
+#define HAL_PRIORITY_IDLE     ((hal_priority_t)4)
+
+// ============================================================
 // Status Codes
 // ============================================================
 
-#define HAL_OK           0x00
-#define HAL_ERROR        0x01
-#define HAL_BUSY         0x02
-#define HAL_TIMEOUT      0x03
-#define HAL_NO_DATA      0x04
-#define HAL_INVALID_PARAM 0x05
-#define HAL_NO_MEMORY    0x06
+#define HAL_OK              ((hal_u8)0x00)
+#define HAL_ERROR           ((hal_u8)0x01)
+#define HAL_BUSY            ((hal_u8)0x02)
+#define HAL_TIMEOUT         ((hal_u8)0x03)
+#define HAL_NO_DATA         ((hal_u8)0x04)
+#define HAL_INVALID_PARAM   ((hal_u8)0x05)
+#define HAL_NO_MEMORY       ((hal_u8)0x06)
+
+// ============================================================
+// ISR Vector (not needed for Cortex-M, handled by startup code)
+// ============================================================
+
+#define HAL_ISR_TIMER0
 
 #endif

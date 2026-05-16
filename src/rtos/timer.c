@@ -9,7 +9,7 @@
 volatile hal_tick_count_t system_ticks = 0;
 volatile hal_u8 tick_flag = 0;
 
-// Tick processing (called from Timer0 ISR)
+// Tick processing (called from timer ISR)
 void timer_process_ticks(void) {
     hal_u8 i;
     for (i = 0; i < num_tasks; i++) {
@@ -26,7 +26,11 @@ void timer_process_ticks(void) {
 #endif
 }
 
-// Timer0 ISR - generates system tick at TICK_HZ with preemptive scheduling
+#if defined(__SDCC) || defined(SDCC)
+// ============================================================
+// 8051 Timer0 ISR - generates system tick at TICK_HZ
+// ============================================================
+
 void timer0_isr(void) HAL_INTERRUPT HAL_ISR_TIMER0 {
     TH0 = HAL_TIMER0_HIGH();
     TL0 = HAL_TIMER0_LOW();
@@ -55,6 +59,12 @@ void timer0_init(void) {
     ET0 = 1;
     TR0 = 1;
 }
+#else
+// ============================================================
+// STM32 - Timer functions handled by context_stm32.c
+// ============================================================
+// SysTick_Handler and hal_timer_init are defined in context_stm32.c
+#endif
 
 // Get tick count
 hal_tick_count_t get_tick_count(void) {

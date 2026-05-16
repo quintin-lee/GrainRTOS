@@ -9,23 +9,27 @@
 
 #include "hal/hal_config.h"
 
-// Include compiler-specific definitions
+// Include compiler/platform-specific definitions
 #if defined(HOST_TEST)
     #include "hal/hal_host.h"
 #elif defined(__SDCC) || defined(SDCC)
     #include "hal/hal_sdcc_8051.h"
+    #include "hal/hal_types.h"
 #elif defined(__KEIL__) || defined(__C51__)
     #include "hal/hal_keil_8051.h"
+    #include "hal/hal_types.h"
 #elif defined(__IAR__)
     #include "hal/hal_iar_8051.h"
+    #include "hal/hal_types.h"
 #elif defined(__ARMCC_VERSION) || defined(__GNUC__)
+    // STM32: hal_stm32.h includes all type definitions
     #include "hal/hal_stm32.h"
 #else
     #warning "Unknown compiler, using SDCC 8051 defaults"
     #include "hal/hal_sdcc_8051.h"
+    #include "hal/hal_types.h"
 #endif
 
-#include "hal/hal_types.h"
 #include "hal/hal_gpio.h"
 
 // ============================================================

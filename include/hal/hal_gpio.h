@@ -2,7 +2,11 @@
 #define HAL_GPIO_H
 
 #include "hal/hal_config.h"
-#include "hal/hal_types.h"
+
+// Only include hal_types.h for platforms that don't define their own types
+#if defined(__SDCC) || defined(SDCC) || defined(__KEIL__) || defined(__C51__) || defined(__IAR__)
+    #include "hal/hal_types.h"
+#endif
 
 // ============================================================
 // GPIO Helper Macros and Functions
@@ -13,15 +17,25 @@
 // Pin State Constants
 // ============================================================
 
+#ifndef GPIO_LOW
 #define GPIO_LOW        ((hal_u8)0)
+#endif
+
+#ifndef GPIO_HIGH
 #define GPIO_HIGH       ((hal_u8)1)
+#endif
 
 // ============================================================
 // Pin Mode Constants
 // ============================================================
 
+#ifndef GPIO_MODE_INPUT
 #define GPIO_MODE_INPUT     ((hal_u8)0)
+#endif
+
+#ifndef GPIO_MODE_OUTPUT
 #define GPIO_MODE_OUTPUT    ((hal_u8)1)
+#endif
 
 // ============================================================
 // Basic GPIO Macros (8051 specific, uses sfr ports)
@@ -67,7 +81,9 @@
 // ============================================================
 
 // Create a bit mask for a pin
+#ifndef GPIO_PIN_MASK
 #define GPIO_PIN_MASK(pin)    ((hal_u8)(1 << (pin)))
+#endif
 
 // Set multiple pins at once using a mask
 // Usage: GPIO_PINS_SET(P1, GPIO_PIN_MASK(0) | GPIO_PIN_MASK(2), 0xFF);

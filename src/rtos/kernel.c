@@ -198,11 +198,17 @@ void start_rtos(void) {
 
     if (num_tasks == 0) return;
 
-    // Initialize Timer0 for system tick (enables preemptive interrupts)
+    // Initialize timer for system tick (enables preemptive interrupts)
+#if defined(__SDCC) || defined(SDCC)
+    // 8051: Use Timer0
     timer0_init();
+    EA = 1;  // Enable global interrupts (8051)
+#else
+    // STM32: Use SysTick
+    hal_timer_init();
+    __asm volatile("cpsie i");  // Enable global interrupts (Cortex-M)
+#endif
 
-    // Enable global interrupts
-    EA = 1;
     rtos_running = 1;
 
     // Set first ready task as running
@@ -214,9 +220,22 @@ void start_rtos(void) {
         }
     }
 
-    // Load first task's stack and jump to it
+#if defined(__SDCC) || defined(SDCC)
+    // 8051: Load first task's stack and jump to it
     SP = (hal_u8)(task_table[current_task].stack_ptr);
     hal_context_restore();
+#else
+    // STM32: Set PSP to first task's stack and start
+    __asm volatile(
+        "msr psp, %0\n"
+        "movs r0, #2\n"
+        "msr control, r0\n"
+        "isb\n"
+        :
+        : "r" (task_table[current_task].stack_ptr)
+        : "r0"
+    );
+#endif
 
     // Should never reach here (context_restore jumps to first task)
     while (rtos_running) {
