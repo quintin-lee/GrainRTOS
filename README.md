@@ -1,76 +1,125 @@
-# Simple RTOS for 8051 Microcontrollers
+# MiniRTOS for 8051
 
-这是一个针对8051微控制器家族设计的简单实时操作系统(RTOS)，实现了以下基本功能：
+[![PlatformIO](https://img.shields.io/badge/PlatformIO-STC89C52RC-blue)](https://platformio.org/)
+[![SDCC](https://img.shields.io/badge/Compiler-SDCC%204.1.0-green)](https://sdcc.sourceforge.net/)
+[![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
-## 功能特性
+针对 8051 微控制器设计的轻量级协作式实时操作系统，在资源极度受限的环境下提供任务调度、IPC 通信和事件驱动能力。
 
-### 1. 任务调度 (Task Scheduling)
-- 支持多任务创建和管理
-- 基于优先级的抢占式调度算法
-- 三种任务状态：就绪、运行、等待、挂起
-- 三种优先级：高、普通、低
+## 特性
 
-### 2. 异步通信 (Asynchronous Communication)
-- 消息队列机制用于任务间通信
-- 支持数据的发送和接收操作
-- 循环缓冲区实现队列存储
+| 特性 | 说明 |
+|------|------|
+| 调度方式 | 协作式优先级调度 |
+| 最大任务数 | 4 (可配置) |
+| 优先级 | 4 级 (HIGH, NORMAL, LOW, IDLE) |
+| 系统节拍 | Timer0 100Hz 中断 |
+| 任务状态 | READY, RUNNING, WAITING, SUSPENDED, DELETED |
+| IPC | 消息队列、事件标志组、信号量 |
+| 超时支持 | 队列/事件/信号量均支持超时等待 |
+| 内存管理 | Bump allocator (线性分配) |
+| Flash 占用 | ~4.5KB (55%) |
+| HAL 层 | 支持多编译器移植 (SDCC/Keil/IAR) |
 
-### 3. 内存管理 (Memory Management)
-- 简单的动态内存分配
-- 支持内存的申请和释放操作
+## 快速开始
 
-## 使用方法
+### 环境要求
 
-### 初始化
-```c
-// 初始化RTOS内核
-rtos_init();
+- [PlatformIO](https://platformio.org/)
+- SDCC 4.1.0+ (自动安装)
 
-// 初始化内存管理器
-mem_init(memory_pool, sizeof(memory_pool));
+### 构建
 
-// 初始化消息队列
-queue_init(&msg_queue, queue_buffer, sizeof(queue_buffer));
+```bash
+# 编译
+pio run
+
+# 清理
+pio run --target clean
+
+# 构建并模拟
+bash scripts/build_and_simulate.sh
+
+# 验证任务切换
+bash scripts/verify_task_switch.sh
 ```
 
-### 创建任务
+### 编写应用
+
 ```c
-// 创建任务
-task_create(my_task_function, PRIORITY_NORMAL, STACK_SIZE);
+#include <8052.h>
+#include "rtos.h"
+
+void led_task(void) {
+    while (1) {
+        P1 ^= 0x01;
+        task_delay(50);
+    }
+}
+
+void main(void) {
+    kernel_init();
+    mem_init(memory_pool, sizeof(memory_pool));
+
+    task_create(led_task, PRIORITY_HIGH, 32);
+    start_rtos();
+
+    while (1);
+}
 ```
 
-### 启动RTOS
-```c
-// 启动RTOS调度器
-start_rtos();
+## 项目结构
+
+```
+├── include/
+│   ├── rtos.h              # 伞形头文件（应用层入口）
+│   ├── rtos/               # RTOS 模块头文件
+│   │   ├── kernel.h        # 核心内核
+│   │   ├── timer.h         # 系统节拍
+│   │   ├── memory.h        # 内存管理
+│   │   ├── queue.h         # 消息队列
+│   │   ├── event.h         # 事件标志组
+│   │   └── semaphore.h     # 信号量
+│   └── hal/                # 硬件抽象层
+│       ├── hal.h           # HAL 主接口
+│       ├── hal_config.h    # 集中配置
+│       ├── hal_sdcc_8051.h # SDCC 实现
+│       └── hal_keil_8051.h # Keil 实现
+├── src/
+│   ├── main.c              # 应用入口
+│   └── rtos/               # RTOS 模块实现
+│       ├── kernel.c
+│       ├── timer.c
+│       ├── memory.c
+│       ├── queue.c
+│       ├── event.c
+│       └── semaphore.c
+├── scripts/
+│   ├── build_and_simulate.sh
+│   ├── verify_simulation.sh
+│   └── verify_task_switch.sh
+├── examples/               # 示例代码
+├── lib/                    # 外部库
+├── test/                   # 测试代码
+└── platformio.ini          # 构建配置
 ```
 
-## API 参考
+## 文档
 
-### 核心函数
-- `rtos_init()` - 初始化RTOS
-- `task_create()` - 创建新任务
-- `start_rtos()` - 启动RTOS调度器
-- `scheduler()` - 手动触发任务调度
+| 文档 | 说明 |
+|------|------|
+| [ARCHITECTURE.md](ARCHITECTURE.md) | 系统架构设计 |
+| [PORTING.md](PORTING.md) | 移植指南 |
+| [API.md](API.md) | API 参考手册 |
 
-### 任务管理
-- `task_suspend(task_id)` - 挂起指定任务
-- `task_resume(task_id)` - 恢复指定任务
-- `task_delay(ticks)` - 当前任务延时
+## 支持的平台
 
-### 内存管理
-- `mem_init(mem_pool, pool_size)` - 初始化内存管理器
-- `mem_alloc(size)` - 分配内存
-- `mem_free(ptr)` - 释放内存
+| 编译器 | 架构 | 状态 |
+|--------|------|------|
+| SDCC | 8051 | ✓ 已实现 |
+| Keil C51 | 8051 | ✓ 模板已提供 |
+| IAR 8051 | 8051 | 待实现 |
 
-### 消息队列
-- `queue_init(queue, buffer, size)` - 初始化队列
-- `queue_send(queue, data)` - 发送数据到队列
-- `queue_receive(queue, data)` - 从队列接收数据
+## 许可证
 
-## 注意事项
-
-1. 由于8051架构的限制，此RTOS是一个简化的实现
-2. 当前版本没有完整的中断处理机制
-3. 内存管理是简化的版本，不支持碎片整理
-4. 需要根据具体硬件调整时钟节拍机制
+MIT License

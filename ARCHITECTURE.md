@@ -2,13 +2,14 @@
 
 ## 1. 概述
 
-本 RTOS 是为 8051 微控制器设计的协作式多任务内核，在资源极度受限的环境下（256B RAM）提供任务调度、任务间同步通信和事件驱动能力。
+MiniRTOS 是为 8051 微控制器设计的协作式多任务内核，在资源极度受限的环境下提供任务调度、任务间同步通信和事件驱动能力。
 
 ### 设计目标
 
 - **最小资源占用** — 适配 8051 的片上 RAM 和外扩 RAM 限制
 - **确定性调度** — 固定优先级的可预期调度行为
 - **模块化** — 内核、内存管理、通信、事件机制彼此独立
+- **可移植性** — 通过 HAL 层支持多编译器/芯片
 
 ---
 
@@ -19,50 +20,49 @@
 │               Application Layer              │
 │         (main.c, examples/basic_usage.c)     │
 ├─────────────────────────────────────────────┤
-│              Kernel Services                 │
+│              RTOS Modules                    │
 │  ┌──────────┐  ┌──────────┐  ┌───────────┐  │
-│  │  Task    │  │  Memory  │  │  Event    │  │
-│  │ Manager  │  │ Manager  │  │   Group   │  │
-│  └────┬─────┘  └──────────┘  └───────────┘  │
-│       │               │                     │
-│  ┌────┴─────┐  ┌──────┴──────┐              │
-│  │ Scheduler │  │   Queue    │              │
-│  └──────────┘  └─────────────┘              │
+│  │  Kernel  │  │  Memory  │  │  Timer    │  │
+│  │ (kernel) │  │ (memory) │  │ (timer)   │  │
+│  └──────────┘  └──────────┘  └───────────┘  │
+│  ┌──────────┐  ┌──────────┐  ┌───────────┐  │
+│  │  Queue   │  │  Event   │  │ Semaphore │  │
+│  │ (queue)  │  │ (event)  │  │(semaphore)│  │
+│  └──────────┘  └──────────┘  └───────────┘  │
 ├─────────────────────────────────────────────┤
-│            Hardware Abstraction               │
-│         (8052.h, __xdata, sfr)               │
+│            Hardware Abstraction Layer        │
+│  ┌────────────┐  ┌────────────┐  ┌───────┐  │
+│  │ hal_config │  │ hal_sdcc   │  │ hal_  │  │
+│  │            │  │ _8051      │  │ keil  │  │
+│  └────────────┘  └────────────┘  └───────┘  │
 ├─────────────────────────────────────────────┤
-│            STC89C52RC Hardware                │
+│            STC89C52RC Hardware               │
 │      (Timer, UART, GPIO, Interrupt)          │
 └─────────────────────────────────────────────┘
 ```
 
 ---
 
-## 3. 核心模块设计
+## 3. 核心模块
 
-### 3.1 任务管理器 (Task Manager)
-
-文件: `src/rtos.c:1-84`
+### 3.1 内核模块 (kernel.c)
 
 #### 任务控制块 (TCB)
 
 ```c
 typedef struct {
-    unsigned char id;                      // 任务 ID (0~MAX_TASKS-1)
-    unsigned char state;                   // 当前状态
-    unsigned char priority;                // 优先级 (0=最高, 2=最低)
-    unsigned int delay_ticks;              // 剩余延时 ticks
-    event_group_t __xdata * wait_eg;       // 等待的事件组
-    unsigned char wait_eg_flags;           // 等待的事件掩码
-    unsigned char wait_eg_mode;            // EVENT_WAIT_ANY / EVENT_WAIT_ALL
-    unsigned char __xdata * stack_ptr;     // 栈指针
+    unsigned char id;                      // 任务 ID
+    unsigned char state;                   // 任务状态
+    unsigned char priority;                // 优先级
+    unsigned char delay_ticks;             // 延时计数
+    event_group_t HAL_XDATA * wait_eg;     // 等待的事件组
+    unsigned char wait_eg_flags;           // 等待的掩码
+    unsigned char wait_eg_mode;            // 等待模式
+    unsigned char HAL_XDATA * stack_ptr;   // 栈指针
     unsigned int stack_size;               // 栈大小
-    void (*task_func)(void);               // 任务函数入口
-} tcb_t;
+    task_func_t task_func;                 // 任务函数入口
+} tcb_t;                                   // 15 字节
 ```
-
-单个 TCB 占用 **16 字节** (xdata)，8 个任务共 **128 字节**。
 
 #### 任务状态机
 
@@ -70,7 +70,7 @@ typedef struct {
                     ┌──────────┐
          ┌────────►│  READY   │◄──────────┐
          │         └────┬─────┘           │
-         │              │ start_rtos()    │
+         │              │ scheduler()     │
          │              ▼                 │
          │         ┌──────────┐           │
          │         │ RUNNING  │           │
@@ -93,21 +93,9 @@ typedef struct {
                    └──────────┘
 ```
 
-- **WAIT TIME**: 由 `start_rtos()` 主循环递减 `delay_ticks`，归零后自动恢复 READY
-- **EVENT WAIT**: 由 `event_group_set()` 检查条件，满足后直接恢复 READY
-- 调度器主循环跳过事件等待中的任务（不递减 ticks）
+### 3.2 调度器
 
-#### 关键设计决策
-
-- **TCB 数组静态分配于 xdata** — 避免占用内部 RAM (DSEG)
-- **内存池统一管理栈空间** — 任务栈由 `mem_alloc` 从内存池分配，无需用户预声明
-- **任务数量上限 8** — 受 xdata 空间约束 (16 × 8 = 128 bytes)
-
-### 3.2 调度器 (Scheduler)
-
-文件: `src/rtos.c:86-141`
-
-#### 调度算法: 协作式优先级轮询
+**算法:** 固定优先级轮询 + 协作式放权
 
 ```
 start_rtos() 主循环:
@@ -121,20 +109,26 @@ start_rtos() 主循环:
          task_func 内调用 task_delay/event_group_wait 放权
 ```
 
-#### 调度策略
+### 3.3 定时器 (timer.c)
 
-| 特性 | 说明 |
-|------|------|
-| 算法 | 固定优先级轮询 + 协作式放权 |
-| 触发方式 | 任务函数返回后自动调度下一任务 |
-| 延时等待 | `task_delay(n)` → WAITING，主循环递减计数 |
-| 事件等待 | `event_group_wait()` → WAITING，由事件设置唤醒 |
+Timer0 16 位模式，100Hz 系统节拍：
 
-### 3.3 内存管理器 (Memory Manager)
+```
+FOSC = 11.0592MHz
+Machine cycle = 12/FOSC = 1.085μs
+10ms = 9216 cycles
+Reload = 65536 - 9216 = 56320 = 0xDC00
+```
 
-文件: `src/rtos.c:143-174`
+ISR 流程：
+1. 重载 TH0/TL0
+2. 递增 system_ticks
+3. 设置 tick_flag
+4. 处理任务延时
 
-#### 设计: 线性 bump allocator
+### 3.4 内存管理 (memory.c)
+
+**设计:** 线性 bump allocator
 
 ```
 初始化后:
@@ -152,19 +146,11 @@ start_rtos() 主循环:
      mem_alloc_ptr
 ```
 
-#### 接口
+**限制:** 仅支持 LIFO 释放
 
-| 函数 | 行为 |
-|------|------|
-| `mem_init(pool, size)` | 初始化 `mem_alloc_ptr = pool` |
-| `mem_alloc(n)` | 从 `mem_alloc_ptr` 分配 n 字节 |
-| `mem_free(ptr)` | 仅释放最后分配的块 (LIFO) |
+### 3.5 消息队列 (queue.c)
 
-### 3.4 消息队列 (Message Queue)
-
-文件: `src/rtos.c:176-209`
-
-#### 设计: 循环缓冲区 (Circular Buffer)
+**设计:** 循环缓冲区，2 的幂尺寸优化
 
 ```
 初始 (空):
@@ -181,171 +167,112 @@ start_rtos() 主循环:
         ▲front
 ```
 
-#### 特性
+使用 `& size_mask` 替代 `%` 运算提升性能。
 
-- 单字节消息元素
-- O(1) 入队/出队
-- 通过 `count` 区分满和空（无需浪费槽位）
-- 非阻塞接口
+### 3.6 事件标志组 (event.c)
 
-### 3.5 事件标志组 (Event Group)
+每个事件组 1 字节，8 个独立事件位。唤醒信息存储在 TCB 中。
 
-文件: `src/rtos.c:211-260`
-
-#### 设计
-
-```c
-typedef struct {
-    unsigned char flags;    // 8 个事件标志位
-} event_group_t;
-```
-
-每个事件组仅 1 字节，最多 8 个独立事件位。等待信息存储在 TCB 中而非事件组中。
-
-#### API
-
-| 函数 | 行为 |
-|------|------|
-| `event_group_init(eg)` | 清零所有标志位 |
-| `event_group_set(eg, flags)` | 置位指定标志，扫描任务表唤醒匹配的等待任务 |
-| `event_group_clear(eg, flags)` | 清除指定标志 |
-| `event_group_wait(eg, flags, mode)` | 检查标志，不满足则阻塞；返回触发标志位并自动清除 |
-
-#### 唤醒逻辑
-
+唤醒逻辑：
 ```
 event_group_set(eg, FLAG_A):
   eg->flags |= FLAG_A
   for each task:
     if task.state == WAITING && task.wait_eg == eg:
       set = eg->flags & task.wait_eg_flags
-      ok  = (task.wait_eg_mode == WAIT_ALL) ? (set == task.wait_eg_flags) : (set != 0)
+      ok  = (mode == WAIT_ALL) ? (set == flags) : (set != 0)
       if ok:
-        eg->flags &= ~set      // 自动清除已匹配的标志
-        task.state = READY      // 唤醒任务
+        eg->flags &= ~set      // 自动清除
+        task.state = READY
         task.wait_eg = NULL
 ```
 
-#### 使用模式
+### 3.7 信号量 (semaphore.c)
+
+计数信号量，支持超时等待。
+
+---
+
+## 4. 内存布局
+
+```
++-------------------+ 0x0000 (xdata)
+|   内存池 (64B)     |   mem_pool
++-------------------+
+| 任务1 栈 (32B)     |   task1_stack
++-------------------+
+| 任务2 栈 (32B)     |   task2_stack
++-------------------+
+| 任务3 栈 (32B)     |   task3_stack
++-------------------+
+| 任务4 栈 (32B)     |   task4_stack
++-------------------+
+| 消息队列缓冲 (4B)  |   queue_buffer
++-------------------+
+|      空闲          |
++-------------------+ 0x0200 (xdata end)
+```
+
+**xdata 使用统计:**
+
+| 项目 | 大小 |
+|------|------|
+| task_table (4 × 15B) | 60B |
+| memory_pool | 64B |
+| queue_buffer | 4B |
+| 任务栈 (4 × 32B) | 128B |
+| 全局变量 | ~10B |
+| **合计** | **~266B / 512B** |
+
+---
+
+## 5. HAL 层设计
+
+### 5.1 自动编译器检测
 
 ```c
-// 生产者
-event_group_set(&eg, 0x01);
-
-// 消费者（协作式调度）
-void consumer(void) {
-    unsigned char evt = event_group_wait(&eg, 0x01, EVENT_WAIT_ANY);
-    if (evt) {
-        // 处理事件...
-    }
-}
+#if defined(__SDCC) || defined(SDCC)
+    #include "hal/hal_sdcc_8051.h"
+#elif defined(__KEIL__) || defined(__C51__)
+    #include "hal/hal_keil_8051.h"
+#elif defined(__IAR__)
+    #include "hal/hal_iar_8051.h"
+#endif
 ```
 
----
+### 5.2 抽象内容
 
-## 4. 任务生命周期
-
-```
-rtos_init()
-    │
-    ▼
-task_create(func, prio, stack_size)
-    │  └─ mem_alloc(stack_size)  ← 从内存池分配栈
-    │  └─ 初始化 TCB，状态 → READY
-    ▼
-start_rtos()
-    │  └─ 进入调度主循环
-    ▼
-┌───────────────────────────────┐
-│ 调度主循环                      │
-│  for each task:               │
-│    ├─ WAITING(TIME):          │
-│    │    delay_ticks-- → 0 → READY
-│    ├─ WAITING(EVENT): skip    │
-│    └─ READY: call task_func() │
-│         ├─ task_delay(n) → WAIT_TIME
-│         ├─ event_group_wait() → WAIT_EVENT
-│         └─ return → READY     │
-└───────────────────────────────┘
-```
-
----
-
-## 5. 数据流
-
-### 任务间通信 (消息队列)
-
-```
-┌──────────┐   queue_send()   ┌────────────┐   queue_receive()   ┌──────────┐
-│ producer │ ───────────────► │ msg_queue  │ ─────────────────► │ consumer │
-│ task     │                  │ (循环缓冲区) │                    │ task     │
-└──────────┘                  └────────────┘                    └──────────┘
-```
-
-### 事件驱动 (事件标志组)
-
-```
-┌──────────┐  event_group_set()  ┌────────────┐  event_group_wait()  ┌──────────┐
-│ producer │ ──────────────────► │ button_evt │ ◄─────────────────── │ consumer │
-│ task     │                     │  (8 bits)  │     (block if no)    │ task     │
-└──────────┘                     └────────────┘                     └──────────┘
-```
-
-### 内存分配流
-
-```
-task_create() → mem_alloc(stack_size)
-                      │
-              mem_alloc_ptr += size
-                      │
-                返回分配基址 → stack_ptr
-```
+| 抽象项 | 宏/函数 | 说明 |
+|--------|---------|------|
+| 编译器关键字 | HAL_XDATA, HAL_CODE | 内存空间修饰符 |
+| 临界区 | HAL_ENTER_CRITICAL() | 中断开关 |
+| 定时器 | HAL_TIMER0_HIGH/LOW() | 重载值计算 |
+| GPIO | HAL_PORT_SET/READ() | 端口操作 |
+| 看门狗 | HAL_WDT_FEED() | 喂狗操作 |
+| 电源 | HAL_ENTER_IDLE() | 空闲模式 |
 
 ---
 
 ## 6. 配置矩阵
 
-| 宏 | 值 | 说明 |
-|----|----|------|
-| `MAX_TASKS` | 8 | 最大任务数 |
-| `STACK_SIZE` | 32 | 每个任务的栈大小 |
-| `PRIORITY_HIGH` | 0 | 高优先级 |
-| `PRIORITY_NORMAL` | 1 | 普通优先级 |
-| `PRIORITY_LOW` | 2 | 低优先级 |
-| xdata 空间 | 512 bytes | 外部 RAM 总大小 |
-| 内存池 | 64 bytes | 可动态分配空间 |
-| TCB 大小 | 16 bytes | 单个任务控制块 |
-| 最大内存开销 | ~270 bytes | task_table + pool + queue + event |
+| 宏 | 默认值 | 说明 |
+|----|--------|------|
+| HAL_FOSC | 11059200UL | 系统时钟 |
+| HAL_TICK_HZ | 100 | 系统节拍频率 |
+| HAL_MAX_TASKS | 4 | 最大任务数 |
+| HAL_MEM_POOL_SIZE | 64 | 内存池大小 |
+| HAL_STACK_SIZE | 32 | 任务栈大小 |
 
 ---
 
-## 7. 已知架构限制
+## 7. 已知限制
 
-### 7.1 缺少真正的上下文切换
-
-调度器仅修改状态标志和顺序调用函数，未实现：
-- `SP` 寄存器保存/恢复
-- 寄存器组 (R0~R7) 切换
-- PSW 保存/恢复
-- PC 跳转
-
-**影响**：所有任务按函数调用顺序串行执行，任务内局部变量必须在下次调用前用 `static` 保持。
-
-### 7.2 缺少时钟中断驱动
-
-没有实现定时器中断处理程序：
-- 延时精度取决于调度主循环的迭代速度
-- 没有时间片轮转
-- 所有调度都是协作式（任务必须主动放权）
-
-### 7.3 内存管理有限
-
-- `mem_free()` 仅支持 LIFO 模式（释放最后分配的块）
-- 无碎片整理
-
-### 7.4 xdata 空间瓶颈
-
-TCB 增加事件字段后，task_table (128 bytes) + memory_pool (64 bytes) + 队列/事件 (19 bytes) ≈ 211 bytes，剩余约 300 bytes 可分配。
+| 限制 | 说明 | 影响 |
+|------|------|------|
+| 协作式调度 | 任务必须主动让出 CPU | 不适合硬实时场景 |
+| LIFO 内存释放 | mem_free 仅释放最后分配的块 | 需要谨慎管理内存生命周期 |
+| 无栈保护 | 无栈溢出检测 | 需合理设置栈大小 |
+| 单优先级抢占 | 同优先级任务按顺序执行 | 不支持时间片轮转 |
 
 ---
 
@@ -353,17 +280,9 @@ TCB 增加事件字段后，task_table (128 bytes) + memory_pool (64 bytes) + �
 
 | 阶段 | 改进项 | 难度 | 状态 |
 |------|--------|------|------|
-| P0 | 实现基于 SP 的上下文切换 (8051 软中断) | 高 | 待办 |
-| P0 | 添加 Timer0 中断驱动调度 | 高 | 待办 |
-| P1 | 协作式调度主循环 | 低 | ✓ 已完成 |
-| P1 | 事件标志组驱动机制 | 中 | ✓ 已完成 |
-| P2 | 扩展 xdata 或优化内存布局 | 中 | 待办 |
-| P3 | 互斥量/信号量 | 中 | 待办 |
-
----
-
-## 9. 参考资源
-
-- [STC89C52RC 数据手册](https://www.stcmcudata.com/)
-- SDCC (Small Device C Compiler) 手册
-- μC/OS-II 事件标志组设计 (参考)
+| P0 | 抢占式上下文切换 (PendSV/Timer ISR) | 高 | 待办 |
+| P1 | 环形缓冲区内存分配器 | 中 | 待办 |
+| P1 | 栈溢出检测 (canary) | 低 | 待办 |
+| P2 | 互斥量 (Mutex) | 中 | 待办 |
+| P2 | STM32 HAL 实现 | 中 | 待办 |
+| P3 | 软件定时器 | 高 | 待办 |
