@@ -4,11 +4,11 @@
 // RTOS Main Header
 // Includes all RTOS modules
 
-#include "kernel.h"
-#include "timer.h"
-#include "memory.h"
-#include "queue.h"
-#include "event.h"
-#include "semaphore.h"
+#include "rtos/kernel.h"
+#include "rtos/timer.h"
+#include "rtos/memory.h"
+#include "rtos/queue.h"
+#include "rtos/event.h"
+#include "rtos/semaphore.h"
 
 #endif

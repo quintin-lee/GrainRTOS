@@ -1,1 +1,10 @@
+# PlatformIO build artifacts
 .pio
+
+# Build and simulation logs
+*.log
+sim_commands.txt
+
+# OS generated files
+.DS_Store
+Thumbs.db
