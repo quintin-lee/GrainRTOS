@@ -23,7 +23,7 @@ echo -e "${GREEN}========================================${NC}"
 echo ""
 
 # Step 1: Build with PlatformIO
-echo -e "${YELLOW}[1/4] Building firmware with PlatformIO...${NC}"
+echo -e "${YELLOW}[1/5] Building firmware with PlatformIO...${NC}"
 pio run --environment ${BOARD} 2>&1 | tee build.log
 
 if [ ! -f "${FIRMWARE_HEX}" ]; then
@@ -34,8 +34,19 @@ fi
 echo -e "${GREEN}Build successful!${NC}"
 echo ""
 
-# Step 2: Memory usage
-echo -e "${YELLOW}[2/4] Memory Usage:${NC}"
+# Step 2: Generate compile_commands.json
+echo -e "${YELLOW}[2/5] Generating compile_commands.json...${NC}"
+pio run --target compiledb --environment ${BOARD} 2>&1 | grep -v "^Processing\|^---\|^Verbose\|^CONFIGURATION\|^PLATFORM\|^HARDWARE\|^PACKAGES\|^LDF\|^Found\|^Scanning\|^Building\|^Compiling\|^Linking\|^Checking\|^Advanced\|^Flash:\|^====" || true
+
+if [ -f "compile_commands.json" ]; then
+    echo -e "${GREEN}Generated compile_commands.json${NC}"
+else
+    echo -e "${YELLOW}Warning: compile_commands.json not generated${NC}"
+fi
+echo ""
+
+# Step 3: Memory usage
+echo -e "${YELLOW}[3/5] Memory Usage:${NC}"
 grep "Flash:" build.log || echo "  (No data)"
 echo ""
 
@@ -44,8 +55,8 @@ if [ ! -f "${FIRMWARE_IHX}" ]; then
     packihx ${FIRMWARE_HEX} > ${FIRMWARE_IHX} 2>/dev/null || cp ${FIRMWARE_HEX} ${FIRMWARE_IHX}
 fi
 
-# Step 3: Run simulation
-echo -e "${YELLOW}[3/4] Running ucSim (s51) simulation...${NC}"
+# Step 4: Run simulation
+echo -e "${YELLOW}[4/5] Running ucSim (s51) simulation...${NC}"
 
 # Run simulation and capture output
 echo -e "step 200\nregs\nstat\nmem d 0x00 0x20\nquit" | \
@@ -53,8 +64,8 @@ echo -e "step 200\nregs\nstat\nmem d 0x00 0x20\nquit" | \
 
 echo ""
 
-# Step 4: Summary
-echo -e "${YELLOW}[4/4] Simulation Summary:${NC}"
+# Step 5: Summary
+echo -e "${YELLOW}[5/5] Simulation Summary:${NC}"
 echo "----------------------------------------"
 
 if [ -f "${LOG_FILE}" ]; then
