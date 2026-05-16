@@ -49,6 +49,7 @@ typedef struct {
     hal_u8 wait_eg_flags;
     hal_u8 wait_eg_mode;
     hal_u8 HAL_XDATA * stack_ptr;
+    hal_u8 HAL_XDATA * stack_base;
     hal_size_t stack_size;
     task_func_t task_func;
 } tcb_t;

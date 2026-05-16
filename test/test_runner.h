@@ -19,15 +19,15 @@ typedef struct {
 
 extern test_stats_t test_stats;
 
-// Test macros
-#define TEST_ASSERT(cond, msg) do { \
+// Test macros with printf-style format support
+#define TEST_ASSERT(cond, msg, ...) do { \
     test_stats.total++; \
     if (cond) { \
         test_stats.passed++; \
-        printf("  PASS: %s\n", msg); \
+        printf("  PASS: " msg "\n", ##__VA_ARGS__); \
     } else { \
         test_stats.failed++; \
-        printf("  FAIL: %s\n", msg); \
+        printf("  FAIL: " msg "\n", ##__VA_ARGS__); \
     } \
 } while(0)
 

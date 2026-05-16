@@ -21,6 +21,7 @@ void kernel_init(void) {
         task_table[i].wait_eg_flags = 0;
         task_table[i].wait_eg_mode = EVENT_WAIT_ANY;
         task_table[i].stack_ptr = (hal_u8 HAL_XDATA *)HAL_NULL;
+        task_table[i].stack_base = (hal_u8 HAL_XDATA *)HAL_NULL;
         task_table[i].stack_size = 0;
         task_table[i].task_func = (task_func_t)HAL_NULL;
     }
@@ -60,6 +61,9 @@ hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_si
 
     // Initialize stack with context frame
     hal_context_init_stack(stack, stack_size, task_func);
+
+    // Store original allocation pointer for mem_free
+    task_table[i].stack_base = stack;
 
     // Set stack pointer to the initialized position
     // The frame pushes 13 bytes, so SP should point to the last item
@@ -114,13 +118,14 @@ void task_resume(hal_task_id_t task_id) {
 void task_delete(hal_task_id_t task_id) {
     ENTER_CRITICAL();
     if (task_id < num_tasks && task_table[task_id].task_func != (task_func_t)HAL_NULL) {
-        if (task_table[task_id].stack_ptr != (hal_u8 HAL_XDATA *)HAL_NULL) {
-            mem_free(task_table[task_id].stack_ptr);
+        if (task_table[task_id].stack_base != (hal_u8 HAL_XDATA *)HAL_NULL) {
+            mem_free(task_table[task_id].stack_base);
         }
 
         task_table[task_id].state = TASK_DELETED;
         task_table[task_id].task_func = (task_func_t)HAL_NULL;
         task_table[task_id].stack_ptr = (hal_u8 HAL_XDATA *)HAL_NULL;
+        task_table[task_id].stack_base = (hal_u8 HAL_XDATA *)HAL_NULL;
         task_table[task_id].stack_size = 0;
         task_table[task_id].delay_ticks = 0;
         task_table[task_id].wait_eg = (event_group_t HAL_XDATA *)HAL_NULL;
@@ -172,27 +177,33 @@ void scheduler(void) {
     hal_priority_t best_priority = task_table[current_task].priority;
     hal_u8 found = 0;
 
-    // Find highest priority ready task
+    // Find highest priority ready task (round-robin among same priority)
     for (i = 0; i < num_tasks; i++) {
         hal_task_id_t candidate = (current_task + 1 + i) % num_tasks;
         if (task_table[candidate].state == TASK_READY) {
-            if (task_table[candidate].priority < best_priority) {
+            if (task_table[candidate].priority <= best_priority && candidate != current_task) {
                 best_priority = task_table[candidate].priority;
                 next_task = candidate;
                 found = 1;
+                break;
             }
         }
     }
 
     // Switch to next task if found
     if (found && next_task != current_task) {
-        task_table[current_task].state = TASK_READY;
+        // Only mark current task as READY if it's actually RUNNING
+        if (task_table[current_task].state == TASK_RUNNING) {
+            task_table[current_task].state = TASK_READY;
+        }
         task_table[next_task].state = TASK_RUNNING;
         current_task = next_task;
     }
 }
 
 // Start RTOS (preemptive mode)
+// Not available in host testing (use host_test_tick/scheduler simulation instead)
+#ifndef HOST_TEST
 void start_rtos(void) {
     hal_u8 i;
 
@@ -244,6 +255,12 @@ void start_rtos(void) {
         }
     }
 }
+#else
+void start_rtos(void) {
+    // Host testing: start_rtos is not used; scheduler is driven manually
+    rtos_running = 1;
+}
+#endif
 
 // Utility functions
 hal_u8 get_task_state(hal_task_id_t task_id) {
