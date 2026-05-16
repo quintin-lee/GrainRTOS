@@ -1,6 +1,10 @@
 # PlatformIO build artifacts
 .pio
 
+# IDE caches
+.cache/
+compile_commands.json
+
 # Build and simulation logs
 *.log
 sim_commands.txt
