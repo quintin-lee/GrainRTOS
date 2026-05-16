@@ -1,86 +1,334 @@
+/**
+ * @file kernel.h
+ * @brief RTOS 内核调度器头文件
+ * 
+ * 提供任务管理的核心功能，包括：
+ * - 任务创建、删除、挂起、恢复
+ * - 基于优先级的抢占式调度
+ * - 时间片轮转调度（同级任务）
+ * - 任务延时与主动让出
+ * - 临界区保护
+ * 
+ * @architecture 支持 8051 (SDCC/IAR) 和 STM32 (Cortex-M)
+ * @note 本文件为公共接口，内部实现见 kernel.c
+ */
+
 #ifndef KERNEL_H
 #define KERNEL_H
 
 #include "hal/hal.h"
 
-// Task states
-#define TASK_READY     0
-#define TASK_RUNNING   1
-#define TASK_WAITING   2
-#define TASK_SUSPENDED 3
-#define TASK_DELETED   4
+/**
+ * @defgroup task_states 任务状态
+ * @brief 定义任务在其生命周期中可能处于的状态
+ * @{
+ */
+#define TASK_READY     0  ///< 就绪态：任务已准备好运行，等待调度器分配 CPU
+#define TASK_RUNNING   1  ///< 运行态：任务正在 CPU 上执行
+#define TASK_WAITING   2  ///< 等待态：任务正在等待某个事件（延时、信号量、队列等）
+#define TASK_SUSPENDED 3  ///< 挂起态：任务被显式挂起，不会被调度器选中
+#define TASK_DELETED   4  ///< 已删除态：任务已被删除，其槽位可被复用
+/** @} */
 
-// Event wait modes
-#define EVENT_WAIT_ANY 0
-#define EVENT_WAIT_ALL 1
+/**
+ * @defgroup event_wait_modes 事件等待模式
+ * @brief 定义任务等待多个事件标志时的行为
+ * @{
+ */
+#define EVENT_WAIT_ANY 0  ///< 任意事件：任一等待的标志置位即唤醒任务
+#define EVENT_WAIT_ALL 1  ///< 所有事件：所有等待的标志均置位才唤醒任务
+/** @} */
 
-// Maximum tasks (from HAL config)
+/** @brief 系统最大任务数，由 HAL 层配置决定 */
 #define MAX_TASKS HAL_MAX_TASKS
 
-// Critical section macros (use HAL)
-#define ENTER_CRITICAL()  hal_enter_critical()
-#define EXIT_CRITICAL()   hal_exit_critical()
+/**
+ * @defgroup critical_section 临界区宏
+ * @brief 提供原子操作保护，防止中断打断关键代码段
+ * @{
+ */
+#define ENTER_CRITICAL()  hal_enter_critical()  ///< 进入临界区（关闭中断）
+#define EXIT_CRITICAL()   hal_exit_critical()   ///< 退出临界区（恢复中断）
+/** @} */
 
-// Power saving macros (use HAL)
-#define ENTER_IDLE()      hal_enter_idle()
-#define FEED_WDT()        hal_wdt_feed()
+/**
+ * @defgroup power_management 电源管理宏
+ * @brief 低功耗和看门狗操作接口
+ * @{
+ */
+#define ENTER_IDLE()      hal_enter_idle()      ///< 进入空闲/低功耗模式
+#define FEED_WDT()        hal_wdt_feed()        ///< 喂看门狗，防止系统复位
+/** @} */
 
-// Event flag group
+/**
+ * @struct event_group_t
+ * @brief 事件标志组
+ * 
+ * 用于任务间的事件同步。每个位代表一个独立的事件标志，
+ * 任务可等待任意标志 (EVENT_WAIT_ANY) 或所有标志 (EVENT_WAIT_ALL)。
+ * 
+ * @note 当前实现支持最多 8 个事件标志 (hal_u8)
+ */
 typedef struct {
-    hal_u8 flags;
+    hal_u8 flags;  ///< 事件标志位，每位代表一个独立事件
 } event_group_t;
 
-// Semaphore
+/**
+ * @struct semaphore_t
+ * @brief 计数信号量
+ * 
+ * 用于资源计数和任务同步。count 表示当前可用资源数，
+ * max_count 限制信号量的最大值，防止溢出。
+ * 
+ * @par 使用场景:
+ * - 资源池管理（如缓冲区槽位）
+ * - 生产者-消费者同步
+ */
 typedef struct {
-    hal_u8 count;
-    hal_u8 max_count;
+    hal_u8 count;       ///< 当前可用资源计数
+    hal_u8 max_count;   ///< 信号量最大计数值
 } semaphore_t;
 
-// Function pointer type for tasks
+/** @brief 任务函数指针类型，指向无参数无返回值的任务入口函数 */
 typedef hal_func_ptr_t task_func_t;
 
-// Task control block (TCB)
+/**
+ * @struct tcb_t
+ * @brief 任务控制块 (Task Control Block)
+ * 
+ * 存储单个任务的所有运行时信息，是调度器管理任务的核心数据结构。
+ * 每个任务在 task_table 中占用一个 TCB 条目。
+ * 
+ * @par 内存布局:
+ * - stack_base 指向动态分配的栈内存起始地址
+ * - stack_ptr 指向当前栈顶（上下文切换时保存/恢复）
+ * - 栈增长方向由具体架构决定（8051 通常向下增长）
+ */
 typedef struct {
-    hal_task_id_t id;
-    hal_u8 state;
-    hal_priority_t priority;
-    hal_tick_t delay_ticks;
-    hal_tick_t time_slice;       // Remaining time slice for round-robin
-    event_group_t HAL_XDATA * wait_eg;
-    hal_u8 wait_eg_flags;
-    hal_u8 wait_eg_mode;
-    hal_u8 HAL_XDATA * stack_ptr;
-    hal_u8 HAL_XDATA * stack_base;
-    hal_size_t stack_size;
-    task_func_t task_func;
+    hal_task_id_t id;                ///< 任务唯一标识符（task_table 中的索引）
+    hal_u8 state;                    ///< 当前任务状态（见 @ref task_states）
+    hal_priority_t priority;         ///< 任务优先级（数值越小优先级越高）
+    hal_tick_t delay_ticks;          ///< 剩余延时 ticks，为 0 时任务从等待态转为就绪态
+    hal_tick_t time_slice;           ///< 时间片轮转剩余 ticks，用于同级任务公平调度
+    event_group_t HAL_XDATA * wait_eg;      ///< 等待的事件标志组指针（NULL 表示未等待事件）
+    hal_u8 wait_eg_flags;            ///< 期望等待的事件标志掩码
+    hal_u8 wait_eg_mode;             ///< 等待模式：EVENT_WAIT_ANY 或 EVENT_WAIT_ALL
+    hal_u8 HAL_XDATA * stack_ptr;    ///< 当前栈指针（上下文切换点）
+    hal_u8 HAL_XDATA * stack_base;   ///< 栈内存基地址（用于释放内存）
+    hal_size_t stack_size;           ///< 栈内存大小（字节）
+    task_func_t task_func;           ///< 任务入口函数指针
 } tcb_t;
 
-// Kernel functions
+/**
+ * @defgroup kernel_functions 内核函数
+ * @brief RTOS 内核提供的公共 API
+ * @{
+ */
+
+/**
+ * @brief 初始化内核
+ * 
+ * 清空任务表，将所有 TCB 条目重置为默认状态。
+ * 必须在创建任何任务之前调用，且仅调用一次。
+ * 
+ * @par 调用时机:
+ * - main() 函数开头，硬件初始化之后
+ * 
+ * @warning 调用后会清除所有已有任务状态
+ */
 void kernel_init(void);
+
+/**
+ * @brief 创建新任务
+ * 
+ * 在任务表中找到一个空闲槽位，分配栈空间，初始化 TCB，
+ * 并将任务置于就绪态。新任务将在下一次调度时获得 CPU。
+ * 
+ * @param task_func   任务入口函数指针
+ * @param priority    任务优先级（数值越小优先级越高）
+ * @param stack_size  任务栈大小（字节）
+ * @return 成功返回任务 ID，失败返回 HAL_TASK_ID_INVALID
+ * 
+ * @par 失败原因:
+ * - 任务表已满（达到 MAX_TASKS）
+ * - 内存分配失败（栈空间不足）
+ * 
+ * @note 该函数在临界区内执行，保证原子性
+ */
 hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_size_t stack_size);
+
+/**
+ * @brief 挂起指定任务
+ * 
+ * 将任务从调度器中移除，使其不再被调度执行。
+ * 挂起的任务保持其所有状态（优先级、延时等），可通过 task_resume() 恢复。
+ * 
+ * @param task_id 要挂起的任务 ID
+ * 
+ * @note 如果挂起当前任务，将立即触发上下文切换
+ */
 void task_suspend(hal_task_id_t task_id);
+
+/**
+ * @brief 恢复指定任务
+ * 
+ * 将挂起态的任务重新置为就绪态，使其参与调度。
+ * 同时清除任务的延时计数和等待事件。
+ * 
+ * @param task_id 要恢复的任务 ID
+ */
 void task_resume(hal_task_id_t task_id);
+
+/**
+ * @brief 删除指定任务
+ * 
+ * 永久移除任务，释放其栈内存，并将 TCB 槽位标记为可复用。
+ * 删除后的任务 ID 可被新创建的任务复用。
+ * 
+ * @param task_id 要删除的任务 ID
+ * 
+ * @warning 删除当前任务会立即触发上下文切换
+ * @warning 删除任务后其栈内存将被释放，确保没有其他引用
+ */
 void task_delete(hal_task_id_t task_id);
+
+/**
+ * @brief 延时当前任务
+ * 
+ * 将当前任务置为等待态，经过指定 ticks 后自动转为就绪态。
+ * 这是释放 CPU 给其他任务的主要方式。
+ * 
+ * @param ticks 延时时长（系统 tick 数）
+ * 
+ * @par 示例:
+ * @code
+ * task_delay(100);  // 延时 100 ticks
+ * @endcode
+ * 
+ * @note ticks 为 0 时直接返回，不触发切换
+ */
 void task_delay(hal_tick_t ticks);
+
+/**
+ * @brief 主动让出 CPU
+ * 
+ * 保存当前上下文并立即触发调度器选择下一个任务执行。
+ * 用于任务希望主动放弃剩余时间片的场景。
+ * 
+ * @note 调用后会立即切换到其他任务，当前任务保持就绪态
+ */
 void task_yield(void);
+
+/**
+ * @brief 设置任务优先级
+ * 
+ * 动态修改任务的优先级。优先级变化会影响调度器的决策。
+ * 
+ * @param task_id   目标任务 ID
+ * @param priority  新优先级值
+ * @return 任务原来的优先级
+ */
 hal_priority_t task_set_priority(hal_task_id_t task_id, hal_priority_t priority);
+
+/**
+ * @brief 调度器核心函数
+ * 
+ * 基于优先级和时间片轮转算法选择下一个要执行的任务。
+ * 通常由系统 tick 中断调用，实现抢占式调度。
+ * 
+ * @par 调度策略:
+ * 1. 递减当前任务的时间片
+ * 2. 查找最高优先级的就绪任务
+ * 3. 如果时间片耗尽，在同优先级任务间轮转
+ * 4. 执行上下文切换
+ * 
+ * @warning 该函数在中断上下文中调用，不应被应用代码直接调用
+ */
 void scheduler(void);
+
+/**
+ * @brief 启动 RTOS
+ * 
+ * 初始化系统定时器，使能全局中断，加载第一个任务的上下文并开始执行。
+ * 调用此函数后，控制权交给 RTOS 调度器，main() 函数不再返回。
+ * 
+ * @par 启动流程:
+ * 1. 初始化硬件定时器（产生系统 tick）
+ * 2. 使能全局中断
+ * 3. 找到第一个就绪任务
+ * 4. 恢复其上下文，开始执行
+ * 
+ * @note 在主机测试模式 (HOST_TEST) 下，此函数仅设置 rtos_running 标志
+ */
 void start_rtos(void);
 
-// Utility functions
+/** @} */
+
+/**
+ * @defgroup utility_functions 工具函数
+ * @brief 查询系统状态的辅助函数
+ * @{
+ */
+
+/**
+ * @brief 获取任务当前状态
+ * 
+ * @param task_id 任务 ID
+ * @return 任务状态（见 @ref task_states）
+ * @note 该函数在临界区内读取状态，保证一致性
+ */
 hal_u8 get_task_state(hal_task_id_t task_id);
+
+/**
+ * @brief 获取系统中任务总数
+ * 
+ * @return 已创建的任务数量（包括已删除但未复用的槽位）
+ */
 hal_u8 get_num_tasks(void);
 
-// Internal access (for other modules)
-extern tcb_t HAL_XDATA task_table[MAX_TASKS];
-extern hal_task_id_t current_task;
-extern hal_u8 num_tasks;
-extern hal_u8 rtos_running;
+/** @} */
 
-// Context switch functions
+/**
+ * @defgroup internal_variables 内部变量
+ * @brief 供 RTOS 内部模块使用的全局变量
+ * @warning 应用代码不应直接访问这些变量
+ * @{
+ */
+
+extern tcb_t HAL_XDATA task_table[MAX_TASKS];   ///< 全局任务表，存储所有任务的 TCB
+extern hal_task_id_t current_task;              ///< 当前正在运行的任务 ID
+extern hal_u8 num_tasks;                        ///< 系统中任务总数
+extern hal_u8 rtos_running;                     ///< RTOS 运行标志（0=未启动, 1=运行中）
+
+/** @} */
+
+/**
+ * @defgroup context_switch 上下文切换函数
+ * @brief 底层架构相关的上下文保存/恢复函数
+ * @{
+ */
+
+/** @brief 保存当前任务的 CPU 寄存器状态到其栈中 */
 void context_save(void);
+
+/** @brief 从指定任务的栈中恢复 CPU 寄存器状态 */
 void context_restore(void);
+
+/** @brief 执行完整的上下文切换（保存当前 + 恢复下一个） */
 void context_switch(void);
+
+/**
+ * @brief 初始化任务栈
+ * 
+ * 在栈顶构建初始上下文帧，设置任务入口函数地址和初始寄存器值。
+ * 新任务首次被调度时，context_restore() 会从这个帧中恢复并开始执行。
+ * 
+ * @param stack      栈内存基地址
+ * @param stack_size 栈大小（字节）
+ * @param task_func  任务入口函数
+ */
 void context_init_stack(hal_u8 HAL_XDATA * stack, hal_size_t stack_size, task_func_t task_func);
 
-#endif
+/** @} */
+
+#endif /* KERNEL_H */
