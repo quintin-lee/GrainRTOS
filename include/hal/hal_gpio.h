@@ -4,7 +4,7 @@
 #include "hal/hal_config.h"
 
 // Only include hal_types.h for platforms that don't define their own types
-#if defined(__SDCC) || defined(SDCC) || defined(__KEIL__) || defined(__C51__) || defined(__IAR__)
+#if defined(HOST_TEST) || defined(__SDCC) || defined(SDCC) || defined(__KEIL__) || defined(__C51__) || defined(__IAR__)
     #include "hal/hal_types.h"
 #endif
 
