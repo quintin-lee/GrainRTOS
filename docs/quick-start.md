@@ -60,6 +60,21 @@ bash scripts/verify_task_switch.sh
 bash scripts/run_host_tests.sh
 ```
 
+测试覆盖 8 个模块、40 个用例、151 个断言:
+
+| 模块 | 用例数 | 测试内容 |
+|------|--------|----------|
+| Memory | 7 | 分配/释放/碎片/耗尽 |
+| Kernel | 8 | 创建/删除/挂起/恢复/调度/优先级 |
+| Timer | 3 | 节拍计数/延时唤醒 |
+| Mutex | 4 | 基础锁/优先级继承 |
+| Semaphore | 3 | 计数/耗尽/最大值 |
+| Event | 4 | 置位清除/WAIT ANY/WAIT ALL |
+| Queue | 5 | FIFO/回绕/满条件 |
+| Software Timer | 8 | 单次/周期/多定时器 |
+
+**工作原理:** 通过 `hal_host.h` 提供硬件 stub 实现，`host_test_tick()` 模拟系统节拍，`hal_context_switch()` 直接调用调度器。所有 RTOS 模块逻辑在 x86 上完全可测试。
+
 ## 编写应用程序
 
 ### 最小示例

@@ -55,8 +55,9 @@
 ├── examples/               # 示例代码
 ├── lib/                    # 外部库
 ├── test/                   # 测试代码
-│   ├── test_rtos.c         # 单元测试用例
-│   └── test_runner.h/c     # 测试框架
+│   ├── test_rtos.c         # 单元测试用例 (40 cases)
+│   ├── test_runner.h/c     # 测试框架
+│   └── host_stubs.c        # Host 模拟实现
 └── platformio.ini          # 构建配置
 ```
 

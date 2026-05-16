@@ -191,13 +191,15 @@ void hal_context_init_stack(hal_u8 HAL_XDATA * stack, hal_size_t stack_size, hal
 // 任务栈大小
 #define HAL_STACK_SIZE 32
 
-// 功能开关
+// 功能开关 (使用 #ifndef 保护，允许命令行 -D 覆盖)
 #define HAL_USE_QUEUE      1
 #define HAL_USE_EVENT      1
 #define HAL_USE_SEMAPHORE  1
 #define HAL_USE_IDLE_SLEEP 0
 #define HAL_USE_WDT        0
 ```
+
+> **注意:** `hal_config.h` 中所有功能开关均使用 `#ifndef` 保护，允许在编译命令行通过 `-DHAL_USE_QUEUE=1` 等方式覆盖默认值。这在 Host-based 测试中用于启用所有模块。
 
 ### 4. 配置 hal_types.h (可选)
 
@@ -340,7 +342,8 @@ void hal_context_save(void) {
 2. 确认 Flash 使用率在芯片限制内 (STC89C52RC: 8KB)
 3. 运行 ucSim 仿真: `bash scripts/build_and_simulate.sh`
 4. 验证任务切换: `bash scripts/verify_task_switch.sh`
-5. 确认所有测试项通过
+5. 运行 Host-based 测试: `bash scripts/run_host_tests.sh` (确保 RTOS 逻辑正确)
+6. 确认所有测试项通过
 
 ## 常见问题
 

@@ -3,6 +3,7 @@
 [![PlatformIO](https://img.shields.io/badge/PlatformIO-STC89C52RC-blue)](https://platformio.org/)
 [![SDCC](https://img.shields.io/badge/Compiler-SDCC%204.1.0-green)](https://sdcc.sourceforge.net/)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
+[![Tests](https://img.shields.io/badge/Tests-151%2F151%20passing-brightgreen)](scripts/run_host_tests.sh)
 
 针对 8051 微控制器设计的轻量级**抢占式**实时操作系统，通过 HAL 层支持跨平台移植 (8051/STM32)。
 
@@ -10,19 +11,19 @@
 
 | 特性 | 说明 |
 |------|------|
-| 调度方式 | **抢占式**优先级调度 (Timer ISR 触发) |
+| 调度方式 | **抢占式**优先级调度 (Timer ISR 触发) + 同优先级轮转 |
 | 最大任务数 | 4 (可配置) |
 | 优先级 | 5 级 (HIGHEST ~ IDLE) |
 | 系统节拍 | Timer0 100Hz 中断 |
 | 任务状态 | READY, RUNNING, WAITING, SUSPENDED, DELETED |
 | IPC | 消息队列、事件标志组、信号量、**互斥量 (优先级继承)** |
-| 软件定时器 | 单次/周期模式 |
+| 软件定时器 | 单次/周期模式 (4 槽位) |
 | 超时支持 | 队列/事件/信号量/互斥量均支持超时等待 |
 | 内存管理 | **环形缓冲区分配器 (First-Fit，支持任意顺序释放)** |
 | 栈保护 | **Canary 检测 (软件)** |
 | Flash 占用 | ~5.5KB (67.8%) |
-| HAL 层 | 支持多平台 (8051 SDCC/Keil/IAR, STM32 Cortex-M) |
-| 测试 | **Host-based 单元测试 (x86/Linux)** |
+| HAL 层 | 支持多平台 (8051 SDCC/Keil/IAR, STM32 Cortex-M, Host x86) |
+| 测试 | **Host-based 单元测试 (x86/Linux, 40 用例, 151 断言)** |
 
 ## 快速开始
 
@@ -47,6 +48,26 @@ bash scripts/verify_task_switch.sh
 # 运行 Host-based 单元测试 (x86/Linux)
 bash scripts/run_host_tests.sh
 ```
+
+### 运行 Host-based 测试
+
+```bash
+# 在 x86/Linux 上运行单元测试 (无需硬件)
+bash scripts/run_host_tests.sh
+```
+
+测试覆盖 8 个模块、40 个测试用例、151 个断言:
+
+| 模块 | 用例数 | 覆盖内容 |
+|------|--------|----------|
+| Memory | 7 | 分配/释放/碎片/耗尽/全分配全释放 |
+| Kernel | 8 | 创建/删除/挂起/恢复/调度/优先级/边界 |
+| Timer | 3 | 节拍计数/延时唤醒/多任务延时 |
+| Mutex | 4 | 基础锁/双重获取/非持有者释放/优先级继承 |
+| Semaphore | 3 | 基础操作/耗尽/最大值限制 |
+| Event | 4 | 置位清除/WAIT ANY/WAIT ALL/阻塞唤醒 |
+| Queue | 5 | 收发/FIFO/满条件/回绕/空接收 |
+| Software Timer | 8 | 创建/单次/周期/停止重启/删除/多定时器/池限制 |
 
 ### 编写应用
 
@@ -149,8 +170,9 @@ void task1(void) {
 │   ├── verify_task_switch.sh
 │   └── run_host_tests.sh   # Host-based 测试
 ├── test/                   # 测试代码
-│   ├── test_rtos.c
-│   └── test_runner.h/c
+│   ├── test_rtos.c         # 单元测试用例 (40 cases)
+│   ├── test_runner.h/c     # 测试框架
+│   └── host_stubs.c        # Host 模拟实现
 ├── docs/                   # 文档
 ├── examples/               # 示例代码
 └── platformio.ini          # 构建配置

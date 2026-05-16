@@ -63,10 +63,14 @@ typedef struct {
     event_group_t HAL_XDATA * wait_eg;     // 等待的事件组
     hal_u8 wait_eg_flags;                  // 等待的掩码
     hal_u8 wait_eg_mode;                   // 等待模式
-    hal_u8 HAL_XDATA * stack_ptr;          // 栈指针
+    hal_u8 HAL_XDATA * stack_ptr;          // 当前栈指针 (运行时变化)
+    hal_u8 HAL_XDATA * stack_base;         // 原始分配地址 (用于 mem_free)
     hal_size_t stack_size;                 // 栈大小
     task_func_t task_func;                 // 任务函数入口
-} tcb_t;                                   // 15 字节
+} tcb_t;
+```
+
+> **stack_ptr vs stack_base:** `stack_ptr` 指向任务当前栈顶，在任务运行过程中会变化；`stack_base` 保存 `mem_alloc()` 返回的原始指针，仅在 `task_delete()` 中用于正确释放内存。
 ```
 
 #### 任务状态机
@@ -100,7 +104,7 @@ typedef struct {
 
 ### 3.2 调度器
 
-**算法:** 固定优先级轮询 + 抢占式上下文切换
+**算法:** 固定优先级轮询 + 同优先级轮转 + 抢占式上下文切换
 
 ```
 Timer0 ISR (100Hz):
@@ -109,13 +113,18 @@ Timer0 ISR (100Hz):
   3. 设置 tick_flag
   4. 处理任务延时
   5. 调用 hal_context_switch()
-     ├── hal_context_save()    // 保存当前任务寄存器
-     ├── scheduler()           // 选择最高优先级就绪任务
-     └── hal_context_restore() // 恢复下一任务寄存器
+      ├── hal_context_save()    // 保存当前任务寄存器
+      ├── scheduler()           // 选择最高优先级就绪任务
+      └── hal_context_restore() // 恢复下一任务寄存器
 
 start_rtos() 初始化:
   timer0_init() → EA=1 → 加载首个任务栈 → hal_context_restore()
 ```
+
+**调度规则:**
+1. 始终选择最高优先级 (数值最小) 的就绪任务
+2. 同优先级任务按轮转方式调度 (round-robin)
+3. 仅当当前任务状态为 RUNNING 时才将其标记为 READY，避免错误唤醒 WAITING 任务
 
 **抢占触发点:**
 - Timer0 ISR 周期抢占 (10ms)
@@ -360,6 +369,9 @@ src/hal/
 ├── context_sdcc_8051.c # SDCC 8051 上下文切换实现
 ├── context_iar_8051.c  # IAR 8051 上下文切换实现
 └── context_stm32.c     # STM32 (Cortex-M) PendSV 上下文切换
+
+test/
+└── host_stubs.c        # Host 测试模拟实现 (tick, context switch)
 ```
 
 ### 4.2 自动编译器检测
@@ -393,7 +405,58 @@ src/hal/
 
 ---
 
-## 5. 配置矩阵
+## 8. Host-based 测试
+
+### 8.1 测试架构
+
+Host-based 测试在 x86/Linux 上运行，无需任何硬件或模拟器。通过 `hal_host.h` 提供硬件相关的 stub 实现，使所有 RTOS 模块可以编译并在主机上运行。
+
+```
+┌──────────────────────────────────────────┐
+│           test/test_rtos.c               │
+│         (40 test cases, 151 asserts)     │
+├──────────────────────────────────────────┤
+│         test/test_runner.h/c             │
+│        (TEST_ASSERT, test_report)        │
+├──────────────────────────────────────────┤
+│         test/host_stubs.c                │
+│  (host_test_tick, hal_context_switch)    │
+├──────────────────────────────────────────┤
+│           RTOS Modules (src/rtos/)       │
+│  kernel, memory, timer, mutex, sem,      │
+│  event, queue, software_timer            │
+├──────────────────────────────────────────┤
+│         include/hal/hal_host.h           │
+│  (stub types, no-op critical sections)   │
+└──────────────────────────────────────────┘
+```
+
+### 8.2 模拟机制
+
+| 硬件功能 | Host 模拟方式 |
+|----------|--------------|
+| 系统节拍 | `host_test_tick()` 手动递增 `system_ticks` |
+| 上下文切换 | `hal_context_switch()` 直接调用 `scheduler()` |
+| 栈初始化 | `hal_context_init_stack()` 空操作 |
+| 临界区 | `HAL_ENTER_CRITICAL()` 空操作 (单线程) |
+| 定时器 | `sw_timer_process()` 通过 `host_test_tick()` 触发 |
+
+### 8.3 测试覆盖
+
+```bash
+bash scripts/run_host_tests.sh
+```
+
+输出示例:
+```
+  Total:  151
+  Passed: 151
+  Failed: 0
+```
+
+---
+
+## 9. 配置矩阵
 
 | 宏 | 默认值 | 说明 |
 |----|--------|------|
@@ -405,18 +468,18 @@ src/hal/
 
 ---
 
-## 6. 已知限制
+## 10. 已知限制
 
 | 限制 | 说明 | 影响 |
 |------|------|------|
 | 无栈保护 | 无硬件栈溢出检测 | 需合理设置栈大小 (可用 canary 软件检测) |
-| 同优先级轮询 | 同优先级任务按顺序执行 | 不支持时间片轮转 |
+| 同优先级轮转简单 | 同优先级任务按顺序轮转，无时间片 | 不支持基于时间片的公平调度 |
 | Flash 限制 | 8KB Flash 限制功能扩展 | 需通过 hal_config.h 按需启用模块 |
 | 单地址空间 | 8051 无 MPU/MMU | 无内存保护，任务可互相干扰 |
 
 ---
 
-## 7. 改进路线
+## 11. 改进路线
 
 | 阶段 | 改进项 | 难度 | 状态 |
 |------|--------|------|------|
@@ -427,5 +490,7 @@ src/hal/
 | P2 | STM32 HAL 实现 | 中 | ✅ 已完成 |
 | P3 | 软件定时器 | 高 | ✅ 已完成 |
 | P4 | Host-based 单元测试 | 中 | ✅ 已完成 |
-| P4 | 软件定时器 (Flash 优化) | 中 | 待办 |
-| P4 | 完整 IPC 模块 (Queue/Event/Semaphore) | 中 | 待办 |
+| P4 | 同优先级轮转调度 | 低 | ✅ 已完成 |
+| P4 | TCB stack_base 修复 | 低 | ✅ 已完成 |
+| P5 | 软件定时器 (Flash 优化) | 中 | 待办 |
+| P5 | 完整 IPC 模块 (Queue/Event/Semaphore) | 中 | 待办 |
