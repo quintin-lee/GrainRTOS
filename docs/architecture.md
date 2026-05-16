@@ -2,7 +2,7 @@
 
 ## 1. 概述
 
-MiniRTOS 是为 8051 微控制器设计的协作式多任务内核，通过硬件抽象层 (HAL) 实现跨平台移植。
+MiniRTOS 是为 8051 微控制器设计的**抢占式多任务内核**，通过硬件抽象层 (HAL) 实现跨平台移植。
 
 ### 设计目标
 
@@ -10,6 +10,7 @@ MiniRTOS 是为 8051 微控制器设计的协作式多任务内核，通过硬�
 - **确定性调度** — 固定优先级的可预期调度行为
 - **模块化** — 内核、内存、通信、事件机制彼此独立
 - **可移植性** — HAL 层支持多编译器/芯片
+- **抢占式调度** — Timer ISR 触发上下文切换，支持任务抢占
 
 ---
 
@@ -35,6 +36,10 @@ MiniRTOS 是为 8051 微控制器设计的协作式多任务内核，通过硬�
 │  │ hal_config │  │ hal_types  │  │ hal_  │  │
 │  │            │  │            │  │ sdcc  │  │
 │  └────────────┘  └────────────┘  └───────┘  │
+│  ┌───────────────────────────────────────┐  │
+│  │  Context Switch (context_sdcc_8051.c) │  │
+│  │  hal_context_save/restore/switch()    │  │
+│  └───────────────────────────────────────┘  │
 ├─────────────────────────────────────────────┤
 │            STC89C52RC Hardware               │
 │      (Timer, UART, GPIO, Interrupt)          │
@@ -95,10 +100,30 @@ typedef struct {
 
 ### 3.2 调度器
 
-**算法:** 固定优先级轮询 + 协作式放权
+**算法:** 固定优先级轮询 + 抢占式上下文切换
 
 ```
-start_rtos() 主循环:
+Timer0 ISR (100Hz):
+  1. 重载 TH0/TL0
+  2. 递增 system_ticks
+  3. 设置 tick_flag
+  4. 处理任务延时
+  5. 调用 hal_context_switch()
+     ├── hal_context_save()    // 保存当前任务寄存器
+     ├── scheduler()           // 选择最高优先级就绪任务
+     └── hal_context_restore() // 恢复下一任务寄存器
+
+start_rtos() 初始化:
+  timer0_init() → EA=1 → 加载首个任务栈 → hal_context_restore()
+```
+
+**抢占触发点:**
+- Timer0 ISR 周期抢占 (10ms)
+- `task_yield()` 主动让出
+- `task_delay()` / `event_group_wait()` / `semaphore_wait()` 阻塞让出
+
+**协作式放权 (fallback):**
+```
   while (rtos_running)
     for each task i:
       if WAITING:
@@ -125,6 +150,7 @@ ISR 流程：
 2. 递增 system_ticks
 3. 设置 tick_flag
 4. 处理任务延时
+5. **调用 `hal_context_switch()` 触发抢占式调度**
 
 ### 3.4 内存管理 (memory.c)
 
@@ -191,6 +217,56 @@ event_group_set(eg, FLAG_A):
 
 计数信号量，支持超时等待。
 
+### 3.8 上下文切换 (context_sdcc_8051.c)
+
+**位置:** `src/hal/context_sdcc_8051.c`
+
+上下文切换代码已移至 HAL 层，实现芯片相关的寄存器保存/恢复逻辑。
+
+#### 上下文帧格式 (13 字节)
+
+```
+中断发生时硬件自动压栈:
+  [SP+0]  PCH (PC 高字节)
+  [SP+1]  PCL (PC 低字节)
+  [SP+2]  PSW
+
+软件保存的寄存器 (hal_context_save):
+  [SP+3]  ACC
+  [SP+4]  B
+  [SP+5]  PSW
+  [SP+6]  DPL
+  [SP+7]  DPH
+  [SP+8]  R0
+  [SP+9]  R1
+  [SP+10] R2
+  [SP+11] R3
+  [SP+12] R4
+  [SP+13] R5
+  [SP+14] R6
+  [SP+15] R7
+```
+
+#### API
+
+| 函数 | 说明 |
+|------|------|
+| `hal_context_save()` | 保存当前任务寄存器到栈 (ISR 调用) |
+| `hal_context_restore()` | 从栈恢复下一任务寄存器 |
+| `hal_context_switch()` | 完整上下文切换流程 |
+| `hal_context_init_stack()` | 初始化任务栈帧，设置返回地址 |
+
+#### 切换流程
+
+```
+Timer0 ISR 触发:
+  1. 硬件自动压栈 PC, PSW
+  2. hal_context_save()    → 压栈 ACC, B, PSW, DPL, DPH, R0-R7
+  3. hal_context_switch()  → 保存 SP, 调用 scheduler(), 加载新 SP
+  4. hal_context_restore() → 弹栈 R7-R0, DPH, DPL, PSW, B, ACC
+  5. RETI                  → 弹栈 PC, PSW，跳转到新任务
+```
+
 ---
 
 ## 4. HAL 层设计
@@ -202,8 +278,12 @@ include/hal/
 ├── hal.h              # HAL 主入口（自动检测编译器）
 ├── hal_config.h       # 集中配置
 ├── hal_types.h        # 统一类型定义
+├── hal_gpio.h         # GPIO 操作宏
 ├── hal_sdcc_8051.h    # SDCC 8051 参考实现
 └── hal_keil_8051.h    # Keil C51 参考实现
+
+src/hal/
+└── context_sdcc_8051.c # SDCC 8051 上下文切换实现
 ```
 
 ### 4.2 自动编译器检测
@@ -229,6 +309,7 @@ include/hal/
 | GPIO | HAL_PORT_SET/READ() | 端口操作 |
 | 看门狗 | HAL_WDT_FEED() | 喂狗操作 |
 | 电源 | HAL_ENTER_IDLE() | 空闲模式 |
+| **上下文切换** | hal_context_save/restore/switch() | 寄存器保存/恢复 |
 
 ---
 
@@ -248,10 +329,10 @@ include/hal/
 
 | 限制 | 说明 | 影响 |
 |------|------|------|
-| 协作式调度 | 任务必须主动让出 CPU | 不适合硬实时场景 |
 | LIFO 内存释放 | mem_free 仅释放最后分配的块 | 需要谨慎管理内存生命周期 |
 | 无栈保护 | 无栈溢出检测 | 需合理设置栈大小 |
-| 单优先级抢占 | 同优先级任务按顺序执行 | 不支持时间片轮转 |
+| 同优先级轮询 | 同优先级任务按顺序执行 | 不支持时间片轮转 |
+| Flash 限制 | 8KB Flash 限制功能扩展 | 需精简代码或使用更大芯片 |
 
 ---
 
@@ -259,7 +340,7 @@ include/hal/
 
 | 阶段 | 改进项 | 难度 | 状态 |
 |------|--------|------|------|
-| P0 | 抢占式上下文切换 (PendSV/Timer ISR) | 高 | 待办 |
+| P0 | 抢占式上下文切换 (Timer ISR) | 高 | ✅ 已完成 |
 | P1 | 环形缓冲区内存分配器 | 中 | 待办 |
 | P1 | 栈溢出检测 (canary) | 低 | 待办 |
 | P2 | 互斥量 (Mutex) | 中 | 待办 |

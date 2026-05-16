@@ -25,11 +25,14 @@
 │       ├── hal.h           # HAL 主接口
 │       ├── hal_config.h    # 集中配置
 │       ├── hal_types.h     # 统一类型定义
+│       ├── hal_gpio.h      # GPIO 操作宏
 │       ├── hal_sdcc_8051.h # SDCC 实现
 │       └── hal_keil_8051.h # Keil 实现
 ├── src/
 │   ├── main.c              # 应用入口
-│   └── rtos/               # RTOS 模块实现
+│   ├── hal/                # HAL 实现 (芯片相关)
+│   │   └── context_sdcc_8051.c  # 上下文切换
+│   └── rtos/               # RTOS 模块实现 (芯片无关)
 │       ├── kernel.c
 │       ├── timer.c
 │       ├── memory.c

@@ -5,6 +5,7 @@
 - [内核初始化](#内核初始化)
 - [任务管理](#任务管理)
 - [调度器](#调度器)
+- [上下文切换](#上下文切换)
 - [定时器](#定时器)
 - [内存管理](#内存管理)
 - [消息队列](#消息队列)
@@ -129,6 +130,62 @@ void start_rtos(void);
 启动 RTOS 调度器。初始化 Timer0 并开启全局中断。
 
 **此函数不会返回。**
+
+---
+
+## 上下文切换
+
+上下文切换函数位于 HAL 层 (`src/hal/context_sdcc_8051.c`)，由内核和定时器中断自动调用，通常不需要应用层直接调用。
+
+### hal_context_save
+
+```c
+void hal_context_save(void);
+```
+
+保存当前任务的寄存器到栈。在中断上下文中调用，压栈 ACC, B, PSW, DPL, DPH, R0-R7。
+
+**注意:** 此函数使用 `__naked` 属性，不包含函数入口/退出代码。
+
+### hal_context_restore
+
+```c
+void hal_context_restore(void);
+```
+
+从栈恢复下一任务的寄存器。弹出 R7-R0, DPH, DPL, PSW, B, ACC。
+
+**注意:** 此函数使用 `__naked` 属性，返回时直接跳转到恢复的 PC。
+
+### hal_context_switch
+
+```c
+void hal_context_switch(void);
+```
+
+完整的上下文切换流程：
+1. 保存当前栈指针到当前任务的 TCB
+2. 调用 `scheduler()` 选择下一任务
+3. 加载下一任务的栈指针到 SP
+4. 调用 `hal_context_restore()` 恢复下一任务上下文
+
+### hal_context_init_stack
+
+```c
+void hal_context_init_stack(
+    hal_u8 HAL_XDATA * stack,
+    hal_size_t stack_size,
+    hal_func_ptr_t task_func
+);
+```
+
+初始化任务栈帧，设置返回地址为 `task_func`。在 `task_create()` 中调用。
+
+| 参数 | 说明 |
+|------|------|
+| stack | 任务栈缓冲区起始地址 |
+| stack_size | 栈缓冲区大小 (字节) |
+| task_func | 任务函数入口地址 |
 
 ---
 

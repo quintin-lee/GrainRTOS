@@ -10,6 +10,7 @@
 | Flash | 8KB |
 | 开发环境 | PlatformIO + SDCC |
 | 编译模型 | model-small |
+| 调度模式 | **抢占式** (Timer0 ISR 触发上下文切换) |
 
 ## 环境搭建
 
@@ -173,6 +174,16 @@ void main(void) {
 | 任务栈 (4 × 32B) | 128B |
 | 全局变量 | ~10B |
 | **合计** | **~266B / 512B** |
+
+## Flash 使用统计
+
+| 项目 | 大小 |
+|------|------|
+| RTOS 核心 (kernel, timer, memory) | ~3KB |
+| IPC (queue, event, semaphore) | ~2KB |
+| HAL (context_sdcc_8051 + headers) | ~1.5KB |
+| 应用代码 (main.c) | ~0.5KB |
+| **合计** | **~7KB / 8KB** |
 
 ## 配置参数
 

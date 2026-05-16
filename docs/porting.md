@@ -11,8 +11,12 @@ include/hal/
 ├── hal.h              # HAL 主入口（自动检测编译器）
 ├── hal_config.h       # 集中配置
 ├── hal_types.h        # 统一类型定义
+├── hal_gpio.h         # GPIO 操作宏
 ├── hal_sdcc_8051.h    # SDCC 8051 参考实现
 └── hal_keil_8051.h    # Keil C51 参考实现
+
+src/hal/
+└── context_sdcc_8051.c # SDCC 8051 上下文切换实现
 ```
 
 ## 移植步骤
@@ -99,6 +103,73 @@ include/hal/
     #include "hal/hal_your_platform.h"
 ```
 
+### 2.5. 实现上下文切换
+
+创建 `src/hal/context_your_platform.c`，实现以下函数：
+
+```c
+// src/hal/context_your_platform.c
+#include "hal/hal.h"
+#include "rtos/kernel.h"
+
+// 保存当前任务寄存器到栈
+void hal_context_save(void) {
+    // 芯片相关的寄存器保存逻辑
+    // 通常需要保存: ACC, B, PSW, DPL, DPH, R0-R7
+}
+
+// 从栈恢复下一任务寄存器
+void hal_context_restore(void) {
+    // 芯片相关的寄存器恢复逻辑
+    // 按相反顺序弹出寄存器
+}
+
+// 完整上下文切换流程
+void hal_context_switch(void) {
+    extern tcb_t task_table[];
+    extern hal_task_id_t current_task;
+    extern void scheduler(void);
+
+    // 1. 保存当前 SP
+    task_table[current_task].stack_ptr = (hal_u8 HAL_XDATA *)SP;
+
+    // 2. 调用调度器
+    scheduler();
+
+    // 3. 加载下一任务 SP
+    SP = (hal_u8)(task_table[current_task].stack_ptr);
+
+    // 4. 恢复下一任务上下文
+    hal_context_restore();
+}
+
+// 初始化任务栈帧
+void hal_context_init_stack(hal_u8 HAL_XDATA * stack, hal_size_t stack_size, hal_func_ptr_t task_func) {
+    hal_u8 HAL_XDATA * sp = stack + stack_size - 1;
+
+    // 清零寄存器区域
+    *sp-- = 0x00;  // R7
+    // ... 其他寄存器
+    *sp-- = 0x00;  // R0
+    *sp-- = 0x00;  // PSW
+
+    // 设置返回地址 (任务函数入口)
+    hal_u16 addr = (hal_u16)task_func;
+    *sp-- = (hal_u8)(addr & 0xFF);   // PCL
+    *sp-- = (hal_u8)(addr >> 8);      // PCH
+}
+```
+
+在 `include/hal/hal.h` 中声明这些函数：
+
+```c
+// HAL API - Context Switching
+void hal_context_save(void);
+void hal_context_restore(void);
+void hal_context_switch(void);
+void hal_context_init_stack(hal_u8 HAL_XDATA * stack, hal_size_t stack_size, hal_func_ptr_t task_func);
+```
+
 ### 3. 配置 hal_config.h
 
 ```c
@@ -168,7 +239,31 @@ STM32 与 8051 架构差异较大，需要额外工作：
 |------|-------|
 | 修改 SP 寄存器 | PendSV 异常处理 |
 | 8 位栈指针 | MSP/PSP 双栈指针 |
-| 简单寄存器保存 | 完整寄存器栈帧 (R0-R3, R12, LR, PC, xPSR) |
+| 简单寄存器保存 (ACC, B, PSW, DPL, DPH, R0-R7) | 完整寄存器栈帧 (R0-R3, R12, LR, PC, xPSR) |
+| `hal_context_save()` 使用 `__naked` 内联汇编 | 使用 `__attribute__((naked))` 或纯汇编 |
+| RETI 返回任务 | 异常返回 (BX LR with EXC_RETURN) |
+
+**STM32 上下文切换示例框架：**
+
+```c
+// src/hal/context_stm32.c
+void hal_context_save(void) {
+    // 由 PendSV Handler 自动处理
+}
+
+void PendSV_Handler(void) __attribute__((naked)) {
+    __asm volatile(
+        "mrs r0, psp\n"
+        "stmdb r0!, {r4-r11}\n"
+        "str r0, [r1]\n"         // 保存 PSP 到当前任务 TCB
+        // ... 调用 scheduler
+        "ldr r0, [r1]\n"         // 加载下一任务 PSP
+        "ldmia r0!, {r4-r11}\n"
+        "msr psp, r0\n"
+        "bx lr\n"
+    );
+}
+```
 
 ### Keil C51 移植
 
@@ -186,9 +281,11 @@ Keil 与 SDCC 语法略有不同：
 
 ## 验证移植
 
-1. 编译通过
-2. 运行 `scripts/verify_task_switch.sh`
-3. 确认所有 7 项测试通过
+1. 编译通过: `pio run`
+2. 确认 Flash 使用率在芯片限制内 (STC89C52RC: 8KB)
+3. 运行 ucSim 仿真: `bash scripts/build_and_simulate.sh`
+4. 验证任务切换: `bash scripts/verify_task_switch.sh`
+5. 确认所有测试项通过
 
 ## 常见问题
 
