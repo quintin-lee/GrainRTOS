@@ -1,0 +1,53 @@
+CompileFlags:
+  Add: [
+    "-xc",
+    "-std=c11",
+    "--target=x86_64-pc-linux-gnu",
+    "-Wno-unknown-argument",
+    "-Wno-invalid-noreturn",
+    # 关键字映射 (底层关键字)
+    "-D__sbit=char", "-D__sfr=char", "-D__sfr16=int", "-D__sfr32=long", "-D__bit=char",
+    "-D__at(x)=", "-D__interrupt(x)=", "-D__using(x)=", "-D__code=const",
+    "-D__data=", "-D__xdata=", "-D__pdata=", "-D__idata=",
+    "-D__reentrant=", "-D__critical=", "-D__naked=",
+    "-Dsbit=char", "-Dsfr=char", "-Dbit=char", "-Dcode=const", "-Dxdata=", "-Ddata=",
+    # 针对代码中的 HAL 宏进行映射，解决 "expected function body" 错误
+    "-DHAL_INTERRUPT=",
+    "-DHAL_ISR_TIMER0=",
+    "-DHAL_BIT_TYPE=char",
+    "-DHAL_CODE=const",
+    "-DHAL_XDATA=",
+    "-DHAL_IDATA=",
+    "-DHAL_DATA=",
+    "-DSDCC=410",
+    # 绝对路径
+    "-I/home/quintin/Data/source/mcu/8051/os/src",
+    "-I/home/quintin/Data/source/mcu/8051/os/include",
+    "-I/home/quintin/Data/source/mcu/8051/os/include/rtos",
+    "-I/home/quintin/Data/source/mcu/8051/os/include/hal",
+    "-I/home/quintin/.platformio/packages/toolchain-sdcc/share/sdcc/include",
+    "-I/home/quintin/.platformio/packages/toolchain-sdcc/share/sdcc/include/mcs51",
+  ]
+  Remove: [
+    "-mmcs51",
+    "--model-*",
+    "--stack-*",
+    "--opt-*",
+    "--peep-*",
+    "--std-sdcc*",
+    "--idata-loc*",
+    "--xram-size*",
+    "--xram-loc*",
+    "--code-size*",
+    "--out-fmt-*",
+    "-o",
+    "*.rel",
+    "0x*",
+  ]
+
+Diagnostics:
+  Suppress: [
+    "drv_unknown_argument",
+    "unknown_attribute",
+    "typecheck_invalid_operands",
+  ]

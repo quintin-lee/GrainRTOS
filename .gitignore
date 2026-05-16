@@ -5,10 +5,6 @@
 *.log
 sim_commands.txt
 
-# IDE caches
-.cache/
-compile_commands.json
-
 # OS generated files
 .DS_Store
 Thumbs.db
