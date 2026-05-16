@@ -1,16 +1,14 @@
 #!/bin/bash
 #
-# kconfig.sh - RTOS Kernel Configuration Generator
+# kconfig.sh - RTOS Kernel Configuration Generator with Interactive Menu
 #
 # Usage:
+#   ./scripts/kconfig.sh menu                           # Interactive menu (default)
 #   ./scripts/kconfig.sh list                          # List available presets
 #   ./scripts/kconfig.sh apply <preset>                # Apply a preset config
 #   ./scripts/kconfig.sh apply -f <config_file>        # Apply custom config file
-#   ./scripts/kconfig.sh interactive                   # Interactive configuration
 #   ./scripts/kconfig.sh show [preset|file]            # Show current or specified config
 #   ./scripts/kconfig.sh diff <preset1> <preset2>      # Compare two presets
-#
-# Presets: minimal, standard, full, ipc
 #
 
 set -euo pipefail
@@ -26,7 +24,9 @@ GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 CYAN='\033[0;36m'
-NC='\033[0m' # No Color
+MAGENTA='\033[0;35m'
+BOLD='\033[1m'
+NC='\033[0m'
 
 # All configurable options with descriptions
 declare -A CONFIG_DESC=(
@@ -64,33 +64,62 @@ declare -A CONFIG_DEFAULTS=(
     ["HAL_TIME_SLICE"]="5"
 )
 
-print_header() {
-    echo -e "${BLUE}============================================${NC}"
-    echo -e "${BLUE}  RTOS Kernel Configuration Generator${NC}"
-    echo -e "${BLUE}============================================${NC}"
-    echo ""
-}
+# Platform-specific defaults
+declare -A PLATFORM_DEFAULTS_8051=(
+    ["HAL_FOSC"]="11059200"
+    ["HAL_TICK_HZ"]="100"
+    ["HAL_MAX_TASKS"]="4"
+    ["HAL_MEM_POOL_SIZE"]="64"
+    ["HAL_STACK_SIZE"]="32"
+    ["HAL_USE_QUEUE"]="0"
+    ["HAL_USE_EVENT"]="0"
+    ["HAL_USE_SEMAPHORE"]="0"
+    ["HAL_USE_MUTEX"]="0"
+    ["HAL_USE_SOFTWARE_TIMER"]="0"
+    ["HAL_USE_IDLE_SLEEP"]="0"
+    ["HAL_USE_WDT"]="0"
+    ["HAL_USE_STACK_CANARY"]="0"
+    ["HAL_TIME_SLICE"]="0"
+)
 
-cmd_list() {
-    print_header
-    echo -e "${GREEN}Available presets:${NC}"
+declare -A PLATFORM_DEFAULTS_STM32=(
+    ["HAL_FOSC"]="72000000"
+    ["HAL_TICK_HZ"]="1000"
+    ["HAL_MAX_TASKS"]="16"
+    ["HAL_MEM_POOL_SIZE"]="512"
+    ["HAL_STACK_SIZE"]="256"
+    ["HAL_USE_QUEUE"]="1"
+    ["HAL_USE_EVENT"]="1"
+    ["HAL_USE_SEMAPHORE"]="1"
+    ["HAL_USE_MUTEX"]="1"
+    ["HAL_USE_SOFTWARE_TIMER"]="1"
+    ["HAL_USE_IDLE_SLEEP"]="1"
+    ["HAL_USE_WDT"]="0"
+    ["HAL_USE_STACK_CANARY"]="0"
+    ["HAL_TIME_SLICE"]="10"
+)
+
+# All config keys in display order
+CONFIG_KEYS=(
+    HAL_FOSC HAL_TICK_HZ HAL_MAX_TASKS HAL_MEM_POOL_SIZE HAL_STACK_SIZE
+    HAL_USE_QUEUE HAL_USE_EVENT HAL_USE_SEMAPHORE HAL_USE_MUTEX
+    HAL_USE_SOFTWARE_TIMER HAL_USE_IDLE_SLEEP HAL_USE_WDT
+    HAL_USE_STACK_CANARY HAL_TIME_SLICE
+)
+
+# Global config values
+declare -A CONFIG_VALUES
+
+print_header() {
+    echo -e "${BLUE}╔══════════════════════════════════════════════╗${NC}"
+    echo -e "${BLUE}║     RTOS Kernel Configuration Generator      ║${NC}"
+    echo -e "${BLUE}╚══════════════════════════════════════════════╝${NC}"
     echo ""
-    for conf in "$CONFIGS_DIR"/*.conf; do
-        if [[ -f "$conf" ]]; then
-            name=$(basename "$conf" .conf)
-            desc=$(head -1 "$conf" | sed 's/^# //')
-            printf "  ${CYAN}%-15s${NC} %s\n" "$name" "$desc"
-        fi
-    done
-    echo ""
-    echo -e "Config directory: ${YELLOW}$CONFIGS_DIR${NC}"
-    echo -e "Target file:      ${YELLOW}$HAL_CONFIG${NC}"
 }
 
 parse_config() {
     local config_file="$1"
-    declare -gA CONFIG_VALUES
-
+    
     # Reset to defaults first
     for key in "${!CONFIG_DEFAULTS[@]}"; do
         CONFIG_VALUES["$key"]="${CONFIG_DEFAULTS[$key]}"
@@ -98,7 +127,6 @@ parse_config() {
 
     # Override with config file values
     while IFS='=' read -r key value; do
-        # Skip comments and empty lines
         [[ "$key" =~ ^[[:space:]]*# ]] && continue
         [[ -z "$key" ]] && continue
         key=$(echo "$key" | tr -d '[:space:]')
@@ -272,16 +300,12 @@ cmd_show() {
         parse_config "$config_file"
         echo -e "${GREEN}Configuration from: $config_file${NC}"
     else
-        # Show current hal_config.h values
         if [[ ! -f "$HAL_CONFIG" ]]; then
             echo -e "${RED}Error: $HAL_CONFIG not found${NC}"
             exit 1
         fi
         echo -e "${GREEN}Current configuration ($HAL_CONFIG):${NC}"
-        for key in HAL_FOSC HAL_TICK_HZ HAL_MAX_TASKS HAL_MEM_POOL_SIZE HAL_STACK_SIZE \
-                   HAL_USE_QUEUE HAL_USE_EVENT HAL_USE_SEMAPHORE HAL_USE_MUTEX \
-                   HAL_USE_SOFTWARE_TIMER HAL_USE_IDLE_SLEEP HAL_USE_WDT \
-                   HAL_USE_STACK_CANARY HAL_TIME_SLICE; do
+        for key in "${CONFIG_KEYS[@]}"; do
             value=$(grep "#define $key " "$HAL_CONFIG" | awk '{print $NF}' | sed 's/UL$//')
             if [[ -n "$value" ]]; then
                 printf "  ${CYAN}%-25s${NC} = %s\n" "$key" "$value"
@@ -319,10 +343,7 @@ cmd_diff() {
     done
 
     parse_config "$file2"
-    for key in HAL_FOSC HAL_TICK_HZ HAL_MAX_TASKS HAL_MEM_POOL_SIZE HAL_STACK_SIZE \
-               HAL_USE_QUEUE HAL_USE_EVENT HAL_USE_SEMAPHORE HAL_USE_MUTEX \
-               HAL_USE_SOFTWARE_TIMER HAL_USE_IDLE_SLEEP HAL_USE_WDT \
-               HAL_USE_STACK_CANARY HAL_TIME_SLICE; do
+    for key in "${CONFIG_KEYS[@]}"; do
         local v1="${vals1[$key]:-?}"
         local v2="${CONFIG_VALUES[$key]:-?}"
         if [[ "$v1" != "$v2" ]]; then
@@ -334,42 +355,317 @@ cmd_diff() {
     echo ""
 }
 
-cmd_interactive() {
-    print_header
-    echo -e "${YELLOW}Interactive Configuration Mode${NC}"
-    echo -e "Press Enter to keep current value, or type new value."
-    echo ""
+# ============================================================
+# Interactive Menu System
+# ============================================================
 
-    # Start from defaults
-    declare -A CONFIG_VALUES
-    for key in "${!CONFIG_DEFAULTS[@]}"; do
-        CONFIG_VALUES["$key"]="${CONFIG_DEFAULTS[$key]}"
-    done
+wait_for_key() {
+    echo -e "${YELLOW}Press Enter to continue...${NC}"
+    read -r
+}
 
-    for key in HAL_FOSC HAL_TICK_HZ HAL_MAX_TASKS HAL_MEM_POOL_SIZE HAL_STACK_SIZE \
-               HAL_USE_QUEUE HAL_USE_EVENT HAL_USE_SEMAPHORE HAL_USE_MUTEX \
-               HAL_USE_SOFTWARE_TIMER HAL_USE_IDLE_SLEEP HAL_USE_WDT \
-               HAL_USE_STACK_CANARY HAL_TIME_SLICE; do
+clear_screen() {
+    clear
+}
+
+show_current_config() {
+    echo -e "${BOLD}Current Configuration:${NC}"
+    echo -e "${BLUE}─────────────────────────────────────────${NC}"
+    for key in "${CONFIG_KEYS[@]}"; do
+        local val="${CONFIG_VALUES[$key]:-?}"
         local desc="${CONFIG_DESC[$key]}"
-        local current="${CONFIG_VALUES[$key]}"
-        echo -e "${CYAN}$key${NC} ($desc)"
-        read -rp "  Current: $current  |  New value: " input
-        if [[ -n "$input" ]]; then
-            CONFIG_VALUES["$key"]="$input"
+        local display_val="$val"
+        if [[ "$key" == HAL_USE_* ]]; then
+            if [[ "$val" == "1" ]]; then
+                display_val="${GREEN}ON${NC}"
+            else
+                display_val="${RED}OFF${NC}"
+            fi
         fi
-        echo ""
+        printf "  ${CYAN}%-25s${NC} %-8s  %s\n" "$key" "$display_val" "$desc"
     done
+    echo -e "${BLUE}─────────────────────────────────────────${NC}"
+    echo ""
+}
 
-    # Generate the header
-    generate_header "interactive" > "$HAL_CONFIG"
+menu_platform_select() {
+    while true; do
+        clear_screen
+        print_header
+        echo -e "${BOLD}Select Target Platform:${NC}"
+        echo -e "${BLUE}─────────────────────────────────────────${NC}"
+        echo ""
+        echo -e "  ${CYAN}1)${NC} 8051 (STC89C52RC)  - Limited RAM/ROM, SDCC compiler"
+        echo -e "  ${CYAN}2)${NC} STM32 (Cortex-M)   - More resources, GCC compiler"
+        echo ""
+        echo -e "${BLUE}─────────────────────────────────────────${NC}"
+        echo -e "  ${CYAN}0)${NC} Exit"
+        echo ""
+        read -rp "  Enter choice [0-2]: " choice
+        
+        case "$choice" in
+            1) menu_8051_presets; return ;;
+            2) menu_stm32_presets; return ;;
+            0) echo -e "${YELLOW}Goodbye!${NC}"; exit 0 ;;
+            *) echo -e "${RED}Invalid choice${NC}"; sleep 1 ;;
+        esac
+    done
+}
 
-    echo -e "${GREEN}✓ Configuration saved to: $HAL_CONFIG${NC}"
+menu_8051_presets() {
+    while true; do
+        clear_screen
+        print_header
+        echo -e "${BOLD}8051 Platform - Select Preset${NC}"
+        echo -e "${BLUE}─────────────────────────────────────────${NC}"
+        echo ""
+        echo -e "  ${CYAN}1)${NC} Minimal     - Scheduler + Memory only (~2KB ROM)"
+        echo -e "  ${CYAN}2)${NC} Standard    - + Mutex lock (~3KB ROM)"
+        echo -e "  ${CYAN}3)${NC} Full        - All features enabled (~6KB ROM)"
+        echo -e "  ${CYAN}4)${NC} IPC         - Queue + Event + Semaphore + Mutex"
+        echo ""
+        echo -e "  ${CYAN}5)${NC} Custom      - Manually configure each option"
+        echo -e "  ${CYAN}6)${NC} Load from file"
+        echo ""
+        echo -e "${BLUE}─────────────────────────────────────────${NC}"
+        echo -e "  ${CYAN}0)${NC} Back to Platform Menu"
+        echo ""
+        read -rp "  Enter choice [0-6]: " choice
+        
+        case "$choice" in
+            1) apply_preset "8051_minimal" "8051"; return ;;
+            2) apply_preset "8051_standard" "8051"; return ;;
+            3) apply_preset "8051_full" "8051"; return ;;
+            4) apply_preset "8051_ipc" "8051"; return ;;
+            5) menu_custom "8051"; return ;;
+            6) menu_load_file; return ;;
+            0) return ;;
+            *) echo -e "${RED}Invalid choice${NC}"; sleep 1 ;;
+        esac
+    done
+}
+
+menu_stm32_presets() {
+    while true; do
+        clear_screen
+        print_header
+        echo -e "${BOLD}STM32 Platform - Select Preset${NC}"
+        echo -e "${BLUE}─────────────────────────────────────────${NC}"
+        echo ""
+        echo -e "  ${CYAN}1)${NC} Minimal     - Scheduler + Memory only"
+        echo -e "  ${CYAN}2)${NC} Standard    - + Mutex lock"
+        echo -e "  ${CYAN}3)${NC} Full        - All features enabled"
+        echo -e "  ${CYAN}4)${NC} IPC         - Queue + Event + Semaphore + Mutex"
+        echo ""
+        echo -e "  ${CYAN}5)${NC} Custom      - Manually configure each option"
+        echo -e "  ${CYAN}6)${NC} Load from file"
+        echo ""
+        echo -e "${BLUE}─────────────────────────────────────────${NC}"
+        echo -e "  ${CYAN}0)${NC} Back to Platform Menu"
+        echo ""
+        read -rp "  Enter choice [0-6]: " choice
+        
+        case "$choice" in
+            1) apply_preset "stm32_minimal" "stm32"; return ;;
+            2) apply_preset "stm32_standard" "stm32"; return ;;
+            3) apply_preset "stm32_full" "stm32"; return ;;
+            4) apply_preset "stm32_ipc" "stm32"; return ;;
+            5) menu_custom "stm32"; return ;;
+            6) menu_load_file; return ;;
+            0) return ;;
+            *) echo -e "${RED}Invalid choice${NC}"; sleep 1 ;;
+        esac
+    done
+}
+
+apply_preset() {
+    local preset_name="$1"
+    local platform="$2"
+    local config_file="$CONFIGS_DIR/${preset_name}.conf"
+    
+    if [[ ! -f "$config_file" ]]; then
+        echo -e "${RED}Error: Preset '$preset_name' not found${NC}"
+        wait_for_key
+        return
+    fi
+    
+    parse_config "$config_file"
+    generate_header "preset: $preset_name" > "$HAL_CONFIG"
+    
+    clear_screen
+    print_header
+    echo -e "${GREEN}✓ Configuration Applied Successfully!${NC}"
+    echo -e "${GREEN}✓ Preset: $preset_name${NC}"
+    echo -e "${GREEN}✓ Generated: $HAL_CONFIG${NC}"
+    echo ""
+    show_current_config
+    wait_for_key
+}
+
+menu_load_file() {
+    clear_screen
+    print_header
+    echo -e "${BOLD}Load Configuration from File${NC}"
+    echo -e "${BLUE}─────────────────────────────────────────${NC}"
+    echo ""
+    
+    echo -e "Available config files in ${YELLOW}$CONFIGS_DIR${NC}:"
+    echo ""
+    local idx=1
+    local -a files=()
+    for conf in "$CONFIGS_DIR"/*.conf; do
+        if [[ -f "$conf" ]]; then
+            local name=$(basename "$conf")
+            files+=("$conf")
+            printf "  ${CYAN}%d)${NC} %s\n" "$idx" "$name"
+            ((idx++))
+        fi
+    done
+    echo ""
+    echo -e "${BLUE}─────────────────────────────────────────${NC}"
+    echo -e "  ${CYAN}0)${NC} Back"
+    echo ""
+    read -rp "  Select file number or enter custom path [0-$((idx-1))]: " choice
+    
+    if [[ "$choice" == "0" ]]; then
+        return
+    elif [[ "$choice" =~ ^[0-9]+$ ]] && [[ "$choice" -ge 1 ]] && [[ "$choice" -lt "$idx" ]]; then
+        local file_idx=$((choice - 1))
+        local config_file="${files[$file_idx]}"
+        parse_config "$config_file"
+        generate_header "file: $(basename "$config_file")" > "$HAL_CONFIG"
+        echo -e "${GREEN}✓ Loaded: $config_file${NC}"
+    else
+        read -rp "  Enter config file path: " custom_path
+        if [[ -f "$custom_path" ]]; then
+            parse_config "$custom_path"
+            generate_header "file: $custom_path" > "$HAL_CONFIG"
+            echo -e "${GREEN}✓ Loaded: $custom_path${NC}"
+        else
+            echo -e "${RED}Error: File not found${NC}"
+            wait_for_key
+            return
+        fi
+    fi
+    
+    echo ""
+    show_current_config
+    wait_for_key
+}
+
+menu_custom() {
+    local platform="$1"
+    
+    # Initialize with platform defaults
+    if [[ "$platform" == "8051" ]]; then
+        for key in "${CONFIG_KEYS[@]}"; do
+            CONFIG_VALUES["$key"]="${PLATFORM_DEFAULTS_8051[$key]:-${CONFIG_DEFAULTS[$key]}}"
+        done
+    else
+        for key in "${CONFIG_KEYS[@]}"; do
+            CONFIG_VALUES["$key"]="${PLATFORM_DEFAULTS_STM32[$key]:-${CONFIG_DEFAULTS[$key]}}"
+        done
+    fi
+    
+    while true; do
+        clear_screen
+        print_header
+        echo -e "${BOLD}Custom Configuration - ${platform^^}${NC}"
+        echo -e "${BLUE}─────────────────────────────────────────${NC}"
+        echo ""
+        
+        # Display numbered list
+        local idx=1
+        local -a key_list=()
+        for key in "${CONFIG_KEYS[@]}"; do
+            key_list+=("$key")
+            local val="${CONFIG_VALUES[$key]}"
+            local desc="${CONFIG_DESC[$key]}"
+            local display_val="$val"
+            if [[ "$key" == HAL_USE_* ]]; then
+                if [[ "$val" == "1" ]]; then
+                    display_val="${GREEN}ON${NC}"
+                else
+                    display_val="${RED}OFF${NC}"
+                fi
+            fi
+            printf "  ${CYAN}%2d)${NC} %-25s = %-8s %s\n" "$idx" "$key" "$display_val" "$desc"
+            ((idx++))
+        done
+        
+        echo ""
+        echo -e "${BLUE}─────────────────────────────────────────${NC}"
+        echo -e "  ${CYAN}a)${NC} Apply & Save"
+        echo -e "  ${CYAN}b)${NC} Back to ${platform} Menu"
+        echo ""
+        read -rp "  Select option to edit [1-$((idx-1))], 'a' to apply, 'b' to back: " choice
+        
+        if [[ "$choice" == "a" || "$choice" == "A" ]]; then
+            generate_header "custom ($platform)" > "$HAL_CONFIG"
+            clear_screen
+            print_header
+            echo -e "${GREEN}✓ Configuration Saved!${NC}"
+            echo -e "${GREEN}✓ Generated: $HAL_CONFIG${NC}"
+            echo ""
+            show_current_config
+            wait_for_key
+            return
+        elif [[ "$choice" == "b" || "$choice" == "B" ]]; then
+            return
+        elif [[ "$choice" =~ ^[0-9]+$ ]] && [[ "$choice" -ge 1 ]] && [[ "$choice" -lt "$idx" ]]; then
+            local key_idx=$((choice - 1))
+            local key="${key_list[$key_idx]}"
+            local current="${CONFIG_VALUES[$key]}"
+            
+            echo ""
+            echo -e "${YELLOW}Editing: ${CYAN}$key${NC} (${CONFIG_DESC[$key]})${NC}"
+            echo -e "  Current value: ${BOLD}$current${NC}"
+            
+            if [[ "$key" == HAL_USE_* ]]; then
+                read -rp "  New value (0=OFF, 1=ON): " new_val
+                if [[ "$new_val" == "0" || "$new_val" == "1" ]]; then
+                    CONFIG_VALUES["$key"]="$new_val"
+                else
+                    echo -e "${RED}Invalid value, must be 0 or 1${NC}"
+                    sleep 1
+                fi
+            else
+                read -rp "  New value: " new_val
+                if [[ -n "$new_val" ]]; then
+                    CONFIG_VALUES["$key"]="$new_val"
+                fi
+            fi
+        else
+            echo -e "${RED}Invalid choice${NC}"
+            sleep 1
+        fi
+    done
+}
+
+cmd_menu() {
+    clear_screen
+    menu_platform_select
 }
 
 # Main
-case "${1:-help}" in
+case "${1:-menu}" in
+    menu)
+        cmd_menu
+        ;;
     list)
-        cmd_list
+        print_header
+        echo -e "${GREEN}Available presets:${NC}"
+        echo ""
+        for conf in "$CONFIGS_DIR"/*.conf; do
+            if [[ -f "$conf" ]]; then
+                name=$(basename "$conf" .conf)
+                desc=$(head -1 "$conf" | sed 's/^# //')
+                printf "  ${CYAN}%-20s${NC} %s\n" "$name" "$desc"
+            fi
+        done
+        echo ""
+        echo -e "Config directory: ${YELLOW}$CONFIGS_DIR${NC}"
+        echo -e "Target file:      ${YELLOW}$HAL_CONFIG${NC}"
         ;;
     apply)
         cmd_apply "${2:-}" "${3:-}"
@@ -380,25 +676,23 @@ case "${1:-help}" in
     diff)
         cmd_diff "${2:-}" "${3:-}"
         ;;
-    interactive)
-        cmd_interactive
-        ;;
     help|--help|-h)
         print_header
         echo "Usage:"
+        echo "  $0                               - Interactive menu (default)"
         echo "  $0 list                          - List available presets"
-        echo "  $0 apply <preset>                - Apply a preset (minimal/standard/full/ipc)"
+        echo "  $0 apply <preset>                - Apply a preset config"
         echo "  $0 apply -f <config_file>        - Apply custom config file"
-        echo "  $0 interactive                   - Interactive configuration mode"
         echo "  $0 show                          - Show current configuration"
         echo "  $0 show <preset|file>            - Show specific config"
         echo "  $0 diff <preset1> <preset2>      - Compare two presets"
         echo ""
         echo "Examples:"
-        echo "  $0 apply minimal                 # Switch to minimal config"
-        echo "  $0 apply full                    # Enable all features"
+        echo "  $0                               # Open interactive menu"
+        echo "  $0 apply 8051_minimal            # Apply 8051 minimal config"
+        echo "  $0 apply stm32_full              # Apply STM32 full config"
         echo "  $0 apply -f my_config.conf       # Use custom config"
-        echo "  $0 diff minimal full             # See differences"
+        echo "  $0 diff 8051_minimal 8051_full   # Compare presets"
         ;;
     *)
         echo -e "${RED}Unknown command: $1${NC}"
