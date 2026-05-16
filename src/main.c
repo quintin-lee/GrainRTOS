@@ -60,14 +60,13 @@ void task4_monitor(void) {
     now = get_tick_count();
     if (now - last_tick >= 500) {
         last_tick = now;
-        // Could toggle another LED or send status here
         P3 = (P3 & 0xFE) | ((P3 & 0x01) ^ 0x01);
     }
 }
 
 void main() {
-    // Initialize RTOS
-    rtos_init();
+    // Initialize kernel
+    kernel_init();
     mem_init(memory_pool, sizeof(memory_pool));
 
     // Initialize IPC primitives
@@ -75,15 +74,14 @@ void main() {
     event_group_init(&button_event);
     sem_init(&data_sem, 0, 10);
 
-    // Create tasks with different priorities
+    // Create tasks
     task_create(task1_led_blink, PRIORITY_HIGH, STACK_SIZE);
     task_create(task2_producer, PRIORITY_NORMAL, STACK_SIZE);
     task_create(task3_consumer, PRIORITY_NORMAL, STACK_SIZE);
     task_create(task4_monitor, PRIORITY_LOW, STACK_SIZE);
 
-    // Start scheduler (enables Timer0 and global interrupts)
+    // Start scheduler
     start_rtos();
 
-    // Should never reach here
     while (1);
 }
