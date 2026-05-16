@@ -1,7 +1,7 @@
 #ifndef KERNEL_H
 #define KERNEL_H
 
-#include <8052.h>
+#include "hal/hal.h"
 
 // Task states
 #define TASK_READY     0
@@ -20,23 +20,23 @@
 #define EVENT_WAIT_ANY 0
 #define EVENT_WAIT_ALL 1
 
-// Maximum tasks
-#define MAX_TASKS 4
+// Maximum tasks (from HAL config)
+#define MAX_TASKS HAL_MAX_TASKS
 
-// Critical section macros
-#define ENTER_CRITICAL()  EA = 0
-#define EXIT_CRITICAL()   EA = 1
+// Critical section macros (use HAL)
+#define ENTER_CRITICAL()  hal_enter_critical()
+#define EXIT_CRITICAL()   hal_exit_critical()
 
-// Power saving macros
-#define ENTER_IDLE()      PCON |= 0x01
-#define FEED_WDT()
+// Power saving macros (use HAL)
+#define ENTER_IDLE()      hal_enter_idle()
+#define FEED_WDT()        hal_wdt_feed()
 
-// Event flag group (forward compatible with event.h)
+// Event flag group
 typedef struct {
     unsigned char flags;
 } event_group_t;
 
-// Semaphore (forward compatible with semaphore.h)
+// Semaphore
 typedef struct {
     unsigned char count;
     unsigned char max_count;
@@ -51,10 +51,10 @@ typedef struct {
     unsigned char state;
     unsigned char priority;
     unsigned char delay_ticks;
-    event_group_t __xdata * wait_eg;
+    event_group_t HAL_XDATA * wait_eg;
     unsigned char wait_eg_flags;
     unsigned char wait_eg_mode;
-    unsigned char __xdata * stack_ptr;
+    unsigned char HAL_XDATA * stack_ptr;
     unsigned int stack_size;
     task_func_t task_func;
 } tcb_t;
@@ -76,7 +76,7 @@ unsigned char get_task_state(unsigned char task_id);
 unsigned char get_num_tasks(void);
 
 // Internal access (for other modules)
-extern tcb_t __xdata task_table[MAX_TASKS];
+extern tcb_t HAL_XDATA task_table[MAX_TASKS];
 extern unsigned char current_task;
 extern unsigned char num_tasks;
 extern unsigned char rtos_running;

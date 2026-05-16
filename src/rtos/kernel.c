@@ -1,9 +1,9 @@
 #include "kernel.h"
-#include "timer.h"
-#include "memory.h"
+#include "rtos/timer.h"
+#include "rtos/memory.h"
 
 // Global variables
-tcb_t __xdata task_table[MAX_TASKS];
+tcb_t HAL_XDATA task_table[MAX_TASKS];
 unsigned char current_task = 0;
 unsigned char num_tasks = 0;
 unsigned char rtos_running = 0;
@@ -14,7 +14,7 @@ static void process_ticks(void) {
     for (i = 0; i < num_tasks; i++) {
         if (task_table[i].state == TASK_WAITING && task_table[i].delay_ticks > 0) {
             task_table[i].delay_ticks--;
-            if (task_table[i].delay_ticks == 0 && task_table[i].wait_eg == (event_group_t __xdata *)0) {
+            if (task_table[i].delay_ticks == 0 && task_table[i].wait_eg == (event_group_t HAL_XDATA *)0) {
                 task_table[i].state = TASK_READY;
             }
         }
@@ -30,10 +30,10 @@ void kernel_init(void) {
         task_table[i].state = TASK_DELETED;
         task_table[i].priority = PRIORITY_IDLE;
         task_table[i].delay_ticks = 0;
-        task_table[i].wait_eg = (event_group_t __xdata *)0;
+        task_table[i].wait_eg = (event_group_t HAL_XDATA *)0;
         task_table[i].wait_eg_flags = 0;
         task_table[i].wait_eg_mode = EVENT_WAIT_ANY;
-        task_table[i].stack_ptr = (unsigned char __xdata *)0;
+        task_table[i].stack_ptr = (unsigned char HAL_XDATA *)0;
         task_table[i].stack_size = 0;
         task_table[i].task_func = (task_func_t)0;
     }
@@ -46,7 +46,7 @@ void kernel_init(void) {
 // Create task
 unsigned char task_create(task_func_t task_func, unsigned char priority, unsigned int stack_size) {
     unsigned char i;
-    unsigned char __xdata * stack;
+    unsigned char HAL_XDATA * stack;
 
     ENTER_CRITICAL();
 
@@ -61,8 +61,8 @@ unsigned char task_create(task_func_t task_func, unsigned char priority, unsigne
         return 0xFF;
     }
 
-    stack = (unsigned char __xdata *)mem_alloc(stack_size);
-    if (stack == (unsigned char __xdata *)0) {
+    stack = (unsigned char HAL_XDATA *)mem_alloc(stack_size);
+    if (stack == (unsigned char HAL_XDATA *)0) {
         EXIT_CRITICAL();
         return 0xFE;
     }
@@ -77,7 +77,7 @@ unsigned char task_create(task_func_t task_func, unsigned char priority, unsigne
     task_table[i].state = TASK_READY;
     task_table[i].priority = priority;
     task_table[i].delay_ticks = 0;
-    task_table[i].wait_eg = (event_group_t __xdata *)0;
+    task_table[i].wait_eg = (event_group_t HAL_XDATA *)0;
     task_table[i].wait_eg_flags = 0;
     task_table[i].wait_eg_mode = EVENT_WAIT_ANY;
     task_table[i].task_func = task_func;
@@ -111,7 +111,7 @@ void task_resume(unsigned char task_id) {
         if (task_table[task_id].state == TASK_SUSPENDED) {
             task_table[task_id].state = TASK_READY;
             task_table[task_id].delay_ticks = 0;
-            task_table[task_id].wait_eg = (event_group_t __xdata *)0;
+            task_table[task_id].wait_eg = (event_group_t HAL_XDATA *)0;
         }
     }
     EXIT_CRITICAL();
@@ -121,16 +121,16 @@ void task_resume(unsigned char task_id) {
 void task_delete(unsigned char task_id) {
     ENTER_CRITICAL();
     if (task_id < num_tasks && task_table[task_id].task_func != (task_func_t)0) {
-        if (task_table[task_id].stack_ptr != (unsigned char __xdata *)0) {
+        if (task_table[task_id].stack_ptr != (unsigned char HAL_XDATA *)0) {
             mem_free(task_table[task_id].stack_ptr);
         }
 
         task_table[task_id].state = TASK_DELETED;
         task_table[task_id].task_func = (task_func_t)0;
-        task_table[task_id].stack_ptr = (unsigned char __xdata *)0;
+        task_table[task_id].stack_ptr = (unsigned char HAL_XDATA *)0;
         task_table[task_id].stack_size = 0;
         task_table[task_id].delay_ticks = 0;
-        task_table[task_id].wait_eg = (event_group_t __xdata *)0;
+        task_table[task_id].wait_eg = (event_group_t HAL_XDATA *)0;
 
         if (task_id == current_task && rtos_running) {
             scheduler();
@@ -193,7 +193,7 @@ void scheduler(void) {
         task_table[current_task].state = TASK_READY;
         task_table[next_task].state = TASK_RUNNING;
 
-        task_table[current_task].stack_ptr = (unsigned char __xdata *)SP;
+        task_table[current_task].stack_ptr = (unsigned char HAL_XDATA *)SP;
         SP = (unsigned char)(task_table[next_task].stack_ptr);
 
         current_task = next_task;
@@ -226,7 +226,7 @@ void start_rtos(void) {
                 current_task = i;
                 task_table[i].state = TASK_RUNNING;
 
-                task_table[i].stack_ptr = (unsigned char __xdata *)SP;
+                task_table[i].stack_ptr = (unsigned char HAL_XDATA *)SP;
                 task_table[i].task_func();
                 task_table[i].state = TASK_READY;
 
@@ -235,9 +235,9 @@ void start_rtos(void) {
             }
         }
 
-        __asm
-            nop
-        __endasm;
+        if (HAL_USE_IDLE_SLEEP) {
+            ENTER_IDLE();
+        }
     }
 }
 

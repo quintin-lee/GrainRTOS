@@ -1,8 +1,8 @@
 #include "kernel.h"
-#include "queue.h"
+#include "rtos/queue.h"
 
 // Initialize queue
-void queue_init(queue_t __xdata * queue, unsigned char __xdata * buffer, unsigned char size) {
+void queue_init(queue_t HAL_XDATA * queue, unsigned char HAL_XDATA * buffer, unsigned char size) {
     queue->buffer = buffer;
     queue->size_mask = size - 1;
     queue->front = 0;
@@ -12,7 +12,7 @@ void queue_init(queue_t __xdata * queue, unsigned char __xdata * buffer, unsigne
 }
 
 // Send data to queue
-unsigned char queue_send(queue_t __xdata * queue, unsigned char data) {
+unsigned char queue_send(queue_t HAL_XDATA * queue, unsigned char data) {
     unsigned char result;
 
     ENTER_CRITICAL();
@@ -30,7 +30,7 @@ unsigned char queue_send(queue_t __xdata * queue, unsigned char data) {
 }
 
 // Receive data from queue
-unsigned char queue_receive(queue_t __xdata * queue, unsigned char * data) {
+unsigned char queue_receive(queue_t HAL_XDATA * queue, unsigned char * data) {
     unsigned char result;
 
     ENTER_CRITICAL();
@@ -48,7 +48,7 @@ unsigned char queue_receive(queue_t __xdata * queue, unsigned char * data) {
 }
 
 // Send with timeout
-unsigned char queue_send_timeout(queue_t __xdata * queue, unsigned char data, unsigned char timeout_ticks) {
+unsigned char queue_send_timeout(queue_t HAL_XDATA * queue, unsigned char data, unsigned char timeout_ticks) {
     while (!queue_send(queue, data)) {
         if (timeout_ticks == 0) return 0;
         task_delay(1);
@@ -58,7 +58,7 @@ unsigned char queue_send_timeout(queue_t __xdata * queue, unsigned char data, un
 }
 
 // Receive with timeout
-unsigned char queue_receive_timeout(queue_t __xdata * queue, unsigned char * data, unsigned char timeout_ticks) {
+unsigned char queue_receive_timeout(queue_t HAL_XDATA * queue, unsigned char * data, unsigned char timeout_ticks) {
     while (!queue_receive(queue, data)) {
         if (timeout_ticks == 0) return 0;
         task_delay(1);
@@ -68,16 +68,16 @@ unsigned char queue_receive_timeout(queue_t __xdata * queue, unsigned char * dat
 }
 
 // Check if queue is empty
-unsigned char queue_empty(queue_t __xdata * queue) {
+unsigned char queue_empty(queue_t HAL_XDATA * queue) {
     return queue->count == 0;
 }
 
 // Check if queue is full
-unsigned char queue_full(queue_t __xdata * queue) {
+unsigned char queue_full(queue_t HAL_XDATA * queue) {
     return queue->count >= queue->max_count;
 }
 
 // Get queue count
-unsigned char queue_count(queue_t __xdata * queue) {
+unsigned char queue_count(queue_t HAL_XDATA * queue) {
     return queue->count;
 }

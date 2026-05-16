@@ -1,13 +1,13 @@
 #include "kernel.h"
-#include "event.h"
+#include "rtos/event.h"
 
 // Initialize event group
-void event_group_init(event_group_t __xdata * eg) {
+void event_group_init(event_group_t HAL_XDATA * eg) {
     eg->flags = 0;
 }
 
 // Set event flags
-void event_group_set(event_group_t __xdata * eg, unsigned char flags) {
+void event_group_set(event_group_t HAL_XDATA * eg, unsigned char flags) {
     unsigned char i;
 
     ENTER_CRITICAL();
@@ -22,7 +22,7 @@ void event_group_set(event_group_t __xdata * eg, unsigned char flags) {
             if (ok) {
                 eg->flags &= ~set;
                 task_table[i].state = TASK_READY;
-                task_table[i].wait_eg = (event_group_t __xdata *)0;
+                task_table[i].wait_eg = (event_group_t HAL_XDATA *)0;
             }
         }
     }
@@ -30,14 +30,14 @@ void event_group_set(event_group_t __xdata * eg, unsigned char flags) {
 }
 
 // Clear event flags
-void event_group_clear(event_group_t __xdata * eg, unsigned char flags) {
+void event_group_clear(event_group_t HAL_XDATA * eg, unsigned char flags) {
     ENTER_CRITICAL();
     eg->flags &= ~flags;
     EXIT_CRITICAL();
 }
 
 // Wait for event flags
-unsigned char event_group_wait(event_group_t __xdata * eg, unsigned char flags, unsigned char wait_all) {
+unsigned char event_group_wait(event_group_t HAL_XDATA * eg, unsigned char flags, unsigned char wait_all) {
     unsigned char set_flags;
     unsigned char satisfied;
 
@@ -64,7 +64,7 @@ unsigned char event_group_wait(event_group_t __xdata * eg, unsigned char flags, 
 }
 
 // Wait for event flags with timeout
-unsigned char event_group_wait_timeout(event_group_t __xdata * eg, unsigned char flags, unsigned char wait_all, unsigned char timeout_ticks) {
+unsigned char event_group_wait_timeout(event_group_t HAL_XDATA * eg, unsigned char flags, unsigned char wait_all, unsigned char timeout_ticks) {
     unsigned char set_flags;
     unsigned char satisfied;
     unsigned char timeout = 0;
@@ -91,7 +91,7 @@ unsigned char event_group_wait_timeout(event_group_t __xdata * eg, unsigned char
 
     if (task_table[current_task].delay_ticks == 0 && task_table[current_task].wait_eg == eg) {
         timeout = 1;
-        task_table[current_task].wait_eg = (event_group_t __xdata *)0;
+        task_table[current_task].wait_eg = (event_group_t HAL_XDATA *)0;
     }
 
     return timeout ? WAIT_TIMEOUT : WAIT_OK;

@@ -1,14 +1,14 @@
 #include "kernel.h"
-#include "semaphore.h"
+#include "rtos/semaphore.h"
 
 // Initialize semaphore
-void sem_init(semaphore_t __xdata * sem, unsigned char initial, unsigned char max) {
+void sem_init(semaphore_t HAL_XDATA * sem, unsigned char initial, unsigned char max) {
     sem->count = initial;
     sem->max_count = max;
 }
 
 // Take semaphore
-unsigned char sem_take(semaphore_t __xdata * sem) {
+unsigned char sem_take(semaphore_t HAL_XDATA * sem) {
     unsigned char result;
 
     ENTER_CRITICAL();
@@ -24,7 +24,7 @@ unsigned char sem_take(semaphore_t __xdata * sem) {
 }
 
 // Give semaphore
-unsigned char sem_give(semaphore_t __xdata * sem) {
+unsigned char sem_give(semaphore_t HAL_XDATA * sem) {
     unsigned char result;
 
     ENTER_CRITICAL();
@@ -40,7 +40,7 @@ unsigned char sem_give(semaphore_t __xdata * sem) {
 }
 
 // Take semaphore with timeout
-unsigned char sem_take_timeout(semaphore_t __xdata * sem, unsigned char timeout_ticks) {
+unsigned char sem_take_timeout(semaphore_t HAL_XDATA * sem, unsigned char timeout_ticks) {
     while (!sem_take(sem)) {
         if (timeout_ticks == 0) return 0;
         task_delay(1);
@@ -50,6 +50,6 @@ unsigned char sem_take_timeout(semaphore_t __xdata * sem, unsigned char timeout_
 }
 
 // Get semaphore count
-unsigned char sem_count(semaphore_t __xdata * sem) {
+unsigned char sem_count(semaphore_t HAL_XDATA * sem) {
     return sem->count;
 }
