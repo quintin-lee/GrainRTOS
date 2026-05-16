@@ -75,4 +75,10 @@ extern hal_task_id_t current_task;
 extern hal_u8 num_tasks;
 extern hal_u8 rtos_running;
 
+// Context switch functions
+void context_save(void);
+void context_restore(void);
+void context_switch(void);
+void context_init_stack(hal_u8 HAL_XDATA * stack, hal_size_t stack_size, task_func_t task_func);
+
 #endif

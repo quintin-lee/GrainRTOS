@@ -1,0 +1,165 @@
+#ifndef HAL_GPIO_H
+#define HAL_GPIO_H
+
+#include "hal/hal_config.h"
+#include "hal/hal_types.h"
+
+// ============================================================
+// GPIO Helper Macros and Functions
+// ============================================================
+// Provides convenient macros for GPIO operations across different MCUs.
+
+// ============================================================
+// Pin State Constants
+// ============================================================
+
+#define GPIO_LOW        ((hal_u8)0)
+#define GPIO_HIGH       ((hal_u8)1)
+
+// ============================================================
+// Pin Mode Constants
+// ============================================================
+
+#define GPIO_MODE_INPUT     ((hal_u8)0)
+#define GPIO_MODE_OUTPUT    ((hal_u8)1)
+
+// ============================================================
+// Basic GPIO Macros (8051 specific, uses sfr ports)
+// ============================================================
+
+// Set a single pin on a port
+// Usage: GPIO_PIN_SET(P1, 3, GPIO_HIGH)
+#define GPIO_PIN_SET(port, pin, state) \
+    do { \
+        if (state) { \
+            (port) |= (1 << (pin)); \
+        } else { \
+            (port) &= ~(1 << (pin)); \
+        } \
+    } while(0)
+
+// Read a single pin from a port
+// Usage: hal_u8 val = GPIO_PIN_GET(P1, 3);
+#define GPIO_PIN_GET(port, pin) \
+    (((port) >> (pin)) & 1)
+
+// Toggle a single pin on a port
+// Usage: GPIO_PIN_TOGGLE(P1, 3);
+#define GPIO_PIN_TOGGLE(port, pin) \
+    do { \
+        (port) ^= (1 << (pin)); \
+    } while(0)
+
+// Set entire port value
+// Usage: GPIO_PORT_SET(P1, 0xFF);
+#define GPIO_PORT_SET(port, value) \
+    do { \
+        (port) = (value); \
+    } while(0)
+
+// Read entire port value
+// Usage: hal_u8 val = GPIO_PORT_GET(P1);
+#define GPIO_PORT_GET(port) \
+    (port)
+
+// ============================================================
+// Bit Mask Helpers
+// ============================================================
+
+// Create a bit mask for a pin
+#define GPIO_PIN_MASK(pin)    ((hal_u8)(1 << (pin)))
+
+// Set multiple pins at once using a mask
+// Usage: GPIO_PINS_SET(P1, GPIO_PIN_MASK(0) | GPIO_PIN_MASK(2), 0xFF);
+#define GPIO_PINS_SET(port, mask, value) \
+    do { \
+        (port) = ((port) & ~(mask)) | ((value) & (mask)); \
+    } while(0)
+
+// ============================================================
+// LED Control Helpers
+// ============================================================
+
+// Turn LED on (active high)
+#define LED_ON(port, pin)     GPIO_PIN_SET(port, pin, GPIO_HIGH)
+
+// Turn LED off (active high)
+#define LED_OFF(port, pin)    GPIO_PIN_SET(port, pin, GPIO_LOW)
+
+// Toggle LED
+#define LED_TOGGLE(port, pin) GPIO_PIN_TOGGLE(port, pin)
+
+// Turn LED on (active low)
+#define LED_ON_AL(port, pin)  GPIO_PIN_SET(port, pin, GPIO_LOW)
+
+// Turn LED off (active low)
+#define LED_OFF_AL(port, pin) GPIO_PIN_SET(port, pin, GPIO_HIGH)
+
+// ============================================================
+// Button/Switch Helpers
+// ============================================================
+
+// Read button state (active high)
+#define BUTTON_PRESSED(port, pin)   (GPIO_PIN_GET(port, pin) == GPIO_HIGH)
+
+// Read button state (active low)
+#define BUTTON_PRESSED_AL(port, pin) (GPIO_PIN_GET(port, pin) == GPIO_LOW)
+
+// ============================================================
+// Inline Functions (for type safety)
+// ============================================================
+
+// Set pin state (inline function alternative to macro)
+static inline void gpio_pin_set(volatile hal_u8 * port, hal_u8 pin, hal_u8 state) {
+    if (state) {
+        *port |= (1 << pin);
+    } else {
+        *port &= ~(1 << pin);
+    }
+}
+
+// Read pin state
+static inline hal_u8 gpio_pin_get(volatile hal_u8 port, hal_u8 pin) {
+    return (port >> pin) & 1;
+}
+
+// Toggle pin
+static inline void gpio_pin_toggle(volatile hal_u8 * port, hal_u8 pin) {
+    *port ^= (1 << pin);
+}
+
+// Set port
+static inline void gpio_port_set(volatile hal_u8 * port, hal_u8 value) {
+    *port = value;
+}
+
+// Read port
+static inline hal_u8 gpio_port_get(volatile hal_u8 port) {
+    return port;
+}
+
+// ============================================================
+// Usage Examples
+// ============================================================
+/*
+    // Example 1: Control LED on P1.0
+    LED_ON(P1, 0);          // Turn on LED
+    LED_OFF(P1, 0);         // Turn off LED
+    LED_TOGGLE(P1, 0);      // Toggle LED
+
+    // Example 2: Read button on P3.2
+    if (BUTTON_PRESSED(P3, 2)) {
+        // Button is pressed
+    }
+
+    // Example 3: Set multiple pins
+    GPIO_PINS_SET(P1, GPIO_PIN_MASK(0) | GPIO_PIN_MASK(1), 0x03);
+
+    // Example 4: Toggle pin
+    GPIO_PIN_TOGGLE(P1, 3);
+
+    // Example 5: Read single pin
+    hal_u8 state = GPIO_PIN_GET(P3, 2);
+*/
+
+#endif

@@ -9,6 +9,7 @@
 
 #include "hal/hal_config.h"
 #include "hal/hal_types.h"
+#include "hal/hal_gpio.h"
 
 // Include compiler-specific definitions
 #if defined(__SDCC) || defined(SDCC)

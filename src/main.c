@@ -1,9 +1,10 @@
 #include <8052.h>
 #include "rtos.h"
 
-// Application configuration (uses HAL defaults if not defined)
+// Application configuration
 #define APP_STACK_SIZE HAL_STACK_SIZE
 
+// Global resources
 hal_u8 HAL_XDATA memory_pool[HAL_MEM_POOL_SIZE];
 hal_u8 HAL_XDATA queue_buffer[4];
 queue_t HAL_XDATA msg_queue;
@@ -11,14 +12,12 @@ queue_t HAL_XDATA msg_queue;
 event_group_t HAL_XDATA button_event;
 semaphore_t HAL_XDATA data_sem;
 
-// Task 1: LED blink (high priority)
+// Task 1: LED blink using GPIO helpers (high priority)
 void task1_led_blink(void) {
-    static hal_u8 HAL_XDATA led_on = 0;
-
-    P1 = led_on ? 0xFF : 0x00;
-    led_on = !led_on;
-
-    task_delay(50);
+    while (1) {
+        LED_TOGGLE(P1, 0);
+        task_delay(50);
+    }
 }
 
 // Task 2: Producer - generates data periodically
@@ -44,7 +43,8 @@ void task3_consumer(void) {
 
     if (sem_take(&data_sem)) {
         if (queue_receive(&msg_queue, &data)) {
-            P2 = data;
+            // Output data to port using GPIO helper
+            GPIO_PORT_SET(P2, data);
         }
     }
 
@@ -61,7 +61,8 @@ void task4_monitor(void) {
     now = get_tick_count();
     if (now - last_tick >= 500) {
         last_tick = now;
-        P3 = (P3 & 0xFE) | ((P3 & 0x01) ^ 0x01);
+        // Toggle status LED on P3.0
+        LED_TOGGLE(P3, 0);
     }
 }
 
@@ -69,6 +70,11 @@ void main() {
     // Initialize kernel
     kernel_init();
     mem_init(memory_pool, sizeof(memory_pool));
+
+    // Initialize GPIO (set initial LED states)
+    GPIO_PORT_SET(P1, 0x00);
+    GPIO_PORT_SET(P2, 0x00);
+    GPIO_PORT_SET(P3, 0x00);
 
     // Initialize IPC primitives
     queue_init(&msg_queue, queue_buffer, sizeof(queue_buffer));

@@ -18,7 +18,7 @@ void timer_process_ticks(void) {
     }
 }
 
-// Timer0 ISR - generates system tick at TICK_HZ
+// Timer0 ISR - generates system tick at TICK_HZ with preemptive scheduling
 void timer0_isr(void) HAL_INTERRUPT HAL_ISR_TIMER0 {
     TH0 = HAL_TIMER0_HIGH();
     TL0 = HAL_TIMER0_LOW();
@@ -26,7 +26,17 @@ void timer0_isr(void) HAL_INTERRUPT HAL_ISR_TIMER0 {
     system_ticks++;
     tick_flag = 1;
 
+    // Process task delays (may wake up waiting tasks)
     timer_process_ticks();
+
+    // Preemptive context switch
+    if (rtos_running && num_tasks > 1) {
+        // Save current task context
+        context_save();
+
+        // Perform context switch (saves SP, runs scheduler, restores next task)
+        context_switch();
+    }
 }
 
 // Initialize Timer0 for system tick

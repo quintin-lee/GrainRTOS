@@ -8,19 +8,6 @@ hal_task_id_t current_task = 0;
 hal_u8 num_tasks = 0;
 hal_u8 rtos_running = 0;
 
-// Tick processing (called from Timer0 ISR)
-static void process_ticks(void) {
-    hal_u8 i;
-    for (i = 0; i < num_tasks; i++) {
-        if (task_table[i].state == TASK_WAITING && task_table[i].delay_ticks > 0) {
-            task_table[i].delay_ticks--;
-            if (task_table[i].delay_ticks == 0 && task_table[i].wait_eg == (event_group_t HAL_XDATA *)HAL_NULL) {
-                task_table[i].state = TASK_READY;
-            }
-        }
-    }
-}
-
 // Initialize kernel
 void kernel_init(void) {
     hal_u8 i;
@@ -67,11 +54,13 @@ hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_si
         return HAL_TASK_ID_INVALID;
     }
 
-    for (i = 0; i < stack_size; i++) {
-        stack[i] = 0x00;
-    }
+    // Initialize stack with context frame
+    context_init_stack(stack, stack_size, task_func);
 
-    task_table[i].stack_ptr = stack + stack_size - 1;
+    // Set stack pointer to the initialized position
+    // context_init_stack sets up the frame, we need to set SP correctly
+    // The frame pushes 13 bytes, so SP should point to the last item
+    task_table[i].stack_ptr = stack + stack_size - 1 - 12;  // 13 bytes pushed (indices 0-12)
     task_table[i].stack_size = stack_size;
     task_table[i].id = i;
     task_table[i].state = TASK_READY;
@@ -96,7 +85,8 @@ void task_suspend(hal_task_id_t task_id) {
     if (task_id < num_tasks && task_table[task_id].task_func != (task_func_t)HAL_NULL) {
         if (task_table[task_id].state == TASK_RUNNING && task_id == current_task) {
             task_table[task_id].state = TASK_SUSPENDED;
-            scheduler();
+            // Trigger context switch via scheduler
+            task_yield();
         } else {
             task_table[task_id].state = TASK_SUSPENDED;
         }
@@ -133,7 +123,7 @@ void task_delete(hal_task_id_t task_id) {
         task_table[task_id].wait_eg = (event_group_t HAL_XDATA *)HAL_NULL;
 
         if (task_id == current_task && rtos_running) {
-            scheduler();
+            task_yield();
         }
     }
     EXIT_CRITICAL();
@@ -148,12 +138,15 @@ void task_delay(hal_tick_t ticks) {
     task_table[current_task].state = TASK_WAITING;
     EXIT_CRITICAL();
 
-    scheduler();
+    task_yield();
 }
 
-// Yield CPU
+// Yield CPU (tr preemptive context switch)
 void task_yield(void) {
-    scheduler();
+    // Save current context
+    context_save();
+    // Switch to next task
+    context_switch();
 }
 
 // Set task priority
@@ -169,15 +162,14 @@ hal_priority_t task_set_priority(hal_task_id_t task_id, hal_priority_t priority)
     return old_priority;
 }
 
-// Priority-based scheduler
+// Priority-based scheduler (called from ISR context)
 void scheduler(void) {
     hal_task_id_t next_task = current_task;
     hal_u8 i;
     hal_priority_t best_priority = task_table[current_task].priority;
     hal_u8 found = 0;
 
-    ENTER_CRITICAL();
-
+    // Find highest priority ready task
     for (i = 0; i < num_tasks; i++) {
         hal_task_id_t candidate = (current_task + 1 + i) % num_tasks;
         if (task_table[candidate].state == TASK_READY) {
@@ -189,29 +181,28 @@ void scheduler(void) {
         }
     }
 
+    // Switch to next task if found
     if (found && next_task != current_task) {
         task_table[current_task].state = TASK_READY;
         task_table[next_task].state = TASK_RUNNING;
-
-        task_table[current_task].stack_ptr = (hal_u8 HAL_XDATA *)SP;
-        SP = (hal_u8)(task_table[next_task].stack_ptr);
-
         current_task = next_task;
     }
-
-    EXIT_CRITICAL();
 }
 
-// Start RTOS
+// Start RTOS (preemptive mode)
 void start_rtos(void) {
     hal_u8 i;
 
     if (num_tasks == 0) return;
 
+    // Initialize Timer0 for system tick (enables preemptive interrupts)
     timer0_init();
+
+    // Enable global interrupts
     EA = 1;
     rtos_running = 1;
 
+    // Set first ready task as running
     for (i = 0; i < num_tasks; i++) {
         if (task_table[i].state == TASK_READY) {
             current_task = i;
@@ -220,21 +211,12 @@ void start_rtos(void) {
         }
     }
 
+    // Load first task's stack and jump to it
+    SP = (hal_u8)(task_table[current_task].stack_ptr);
+    context_restore();
+
+    // Should never reach here (context_restore jumps to first task)
     while (rtos_running) {
-        for (i = 0; i < num_tasks; i++) {
-            if (task_table[i].state == TASK_READY && task_table[i].task_func != (task_func_t)HAL_NULL) {
-                current_task = i;
-                task_table[i].state = TASK_RUNNING;
-
-                task_table[i].stack_ptr = (hal_u8 HAL_XDATA *)SP;
-                task_table[i].task_func();
-                task_table[i].state = TASK_READY;
-
-                SP = (hal_u8)(task_table[i].stack_ptr);
-                scheduler();
-            }
-        }
-
         if (HAL_USE_IDLE_SLEEP) {
             ENTER_IDLE();
         }
