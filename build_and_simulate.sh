@@ -1,0 +1,73 @@
+#!/bin/bash
+# Build and simulate 8051 RTOS using SDCC and ucSim (s51)
+
+set -e
+
+# Configuration
+BOARD="STC89C52RC"
+OUTPUT_DIR=".pio/build/STC89C52RC"
+FIRMWARE_HEX="${OUTPUT_DIR}/firmware.hex"
+FIRMWARE_IHX="${OUTPUT_DIR}/firmware.ihx"
+LOG_FILE="simulation.log"
+
+# Colors
+GREEN='\033[0;32m'
+RED='\033[0;31m'
+YELLOW='\033[1;33m'
+BLUE='\033[0;34m'
+NC='\033[0m'
+
+echo -e "${GREEN}========================================${NC}"
+echo -e "${GREEN}  8051 RTOS Build & Simulation Script${NC}"
+echo -e "${GREEN}========================================${NC}"
+echo ""
+
+# Step 1: Build with PlatformIO
+echo -e "${YELLOW}[1/4] Building firmware with PlatformIO...${NC}"
+pio run --environment ${BOARD} 2>&1 | tee build.log
+
+if [ ! -f "${FIRMWARE_HEX}" ]; then
+    echo -e "${RED}Build failed! Check build.log for details.${NC}"
+    exit 1
+fi
+
+echo -e "${GREEN}Build successful!${NC}"
+echo ""
+
+# Step 2: Memory usage
+echo -e "${YELLOW}[2/4] Memory Usage:${NC}"
+grep "Flash:" build.log || echo "  (No data)"
+echo ""
+
+# Convert to ihx
+if [ ! -f "${FIRMWARE_IHX}" ]; then
+    packihx ${FIRMWARE_HEX} > ${FIRMWARE_IHX} 2>/dev/null || cp ${FIRMWARE_HEX} ${FIRMWARE_IHX}
+fi
+
+# Step 3: Run simulation
+echo -e "${YELLOW}[3/4] Running ucSim (s51) simulation...${NC}"
+
+# Run simulation and capture output
+echo -e "step 200\nregs\nstat\nmem d 0x00 0x20\nquit" | \
+    timeout 10 s51 -p ${FIRMWARE_IHX} 2>&1 | tee ${LOG_FILE} | sed 's/\x1b\[[0-9;]*m//g'
+
+echo ""
+
+# Step 4: Summary
+echo -e "${YELLOW}[4/4] Simulation Summary:${NC}"
+echo "----------------------------------------"
+
+if [ -f "${LOG_FILE}" ]; then
+    echo "PC position:"
+    grep "Stop at" ${LOG_FILE} | tail -1 || echo "  (Not found)"
+    echo ""
+    echo "Execution time:"
+    grep "Simulated" ${LOG_FILE} | tail -1 || echo "  (Not found)"
+else
+    echo "  No simulation log found."
+fi
+
+echo ""
+echo -e "${GREEN}========================================${NC}"
+echo -e "${GREEN}  Simulation Complete${NC}"
+echo -e "${GREEN}========================================${NC}"

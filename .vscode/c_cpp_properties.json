@@ -1,0 +1,41 @@
+//
+// !!! WARNING !!! AUTO-GENERATED FILE!
+// PLEASE DO NOT MODIFY IT AND USE "platformio.ini":
+// https://docs.platformio.org/page/projectconf/section_env_build.html#build-flags
+//
+{
+    "configurations": [
+        {
+            "name": "PlatformIO",
+            "includePath": [
+                "/home/quintin/Data/source/mcu/8051/os/src",
+                "/home/quintin/Data/source/mcu/8051/os/include",
+                ""
+            ],
+            "browse": {
+                "limitSymbolsToIncludedHeaders": true,
+                "path": [
+                    "/home/quintin/Data/source/mcu/8051/os/src",
+                    "/home/quintin/Data/source/mcu/8051/os/include",
+                    ""
+                ]
+            },
+            "defines": [
+                "F_CPU=11059200L",
+                "HEAP_SIZE=128",
+                "PLATFORMIO=60119",
+                "STC89C5XRX",
+                "STC89C52RC",
+                "NAKED_ARCH_MCS51",
+                "NAKED_MCS51_STC89C5XRX",
+                ""
+            ],
+            "compilerPath": "/home/quintin/.platformio/packages/toolchain-sdcc/bin/sdcc",
+            "compilerArgs": [
+                "-mmcs51",
+                ""
+            ]
+        }
+    ],
+    "version": 4
+}
