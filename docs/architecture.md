@@ -390,9 +390,100 @@ Timer0 ISR 触发:
 
 ---
 
-## 4. HAL 层设计
+## 5. 配置系统
 
-### 4.1 目录结构
+### 5.1 架构设计
+
+MiniRTOS 使用基于 `dialog` 的 TUI 配置系统，支持按平台一键切换配置。
+
+```
+┌─────────────────────────────────────────────────┐
+│              kconfig.sh (TUI/CLI)               │
+├─────────────────────────────────────────────────┤
+│  ┌─────────────┐  ┌──────────────────────────┐  │
+│  │ TUI Menu    │  │ CLI Commands             │  │
+│  │ (dialog)    │  │ apply/list/show/diff     │  │
+│  └──────┬──────┘  └──────────┬───────────────┘  │
+│         │                    │                   │
+│         ▼                    ▼                   │
+│  ┌──────────────────────────────────────┐       │
+│  │        configs/*.conf                │       │
+│  │  8051_minimal  8051_standard         │       │
+│  │  8051_ipc      8051_full             │       │
+│  │  stm32_minimal stm32_standard        │       │
+│  │  stm32_ipc     stm32_full            │       │
+│  └──────────────────┬───────────────────┘       │
+│                     │ generate                   │
+│                     ▼                            │
+│         include/hal/hal_config.h                 │
+└─────────────────────────────────────────────────┘
+         │ #include
+         ▼
+┌─────────────────────────────────────────────────┐
+│              RTOS Source Files                   │
+│  ┌──────────────────────────────────────────┐   │
+│  │ #if HAL_USE_QUEUE                        │   │
+│  │   // queue.c implementation              │   │
+│  │ #endif                                   │   │
+│  └──────────────────────────────────────────┘   │
+└─────────────────────────────────────────────────┘
+```
+
+### 5.2 预设配置
+
+| 预设 | 平台 | 任务数 | 内存池 | 栈大小 | 启用功能 |
+|------|------|--------|--------|--------|----------|
+| 8051_minimal | 8051 | 4 | 64B | 32B | 核心 |
+| 8051_standard | 8051 | 4 | 64B | 32B | 核心+Mutex |
+| 8051_ipc | 8051 | 8 | 128B | 32B | 核心+Queue+Event+Sem+Mutex |
+| 8051_full | 8051 | 8 | 256B | 48B | 全部 |
+| stm32_minimal | STM32 | 8 | 256B | 128B | 核心 |
+| stm32_standard | STM32 | 16 | 512B | 256B | 核心+Mutex |
+| stm32_ipc | STM32 | 16 | 1024B | 256B | 核心+Queue+Event+Sem+Mutex |
+| stm32_full | STM32 | 32 | 2048B | 512B | 全部 |
+
+### 5.3 条件编译机制
+
+所有可选模块的源文件使用 `#if HAL_USE_*` 条件编译：
+
+```c
+// src/rtos/queue.c
+#include "kernel.h"
+#include "rtos/queue.h"
+
+#if HAL_USE_QUEUE
+// ... queue implementation ...
+#endif /* HAL_USE_QUEUE */
+```
+
+这种方式的优势：
+- 无需修改 `platformio.ini` 的 `build_src_filter`
+- 未启用的模块编译为空文件，不占用 Flash
+- 头文件通过 `rtos.h` 中的 `#if` 自动裁剪
+
+### 5.4 自定义配置
+
+创建自定义配置文件：
+
+```bash
+# 从现有预设复制
+cp configs/8051_standard.conf configs/my_app.conf
+
+# 编辑参数
+# HAL_FOSC=11059200
+# HAL_TICK_HZ=500
+# HAL_USE_QUEUE=1
+# ...
+
+# 应用配置
+./scripts/kconfig.sh apply -f configs/my_app.conf
+```
+
+---
+
+## 6. HAL 层设计
+
+### 6.1 目录结构
 
 ```
 include/hal/
@@ -416,7 +507,7 @@ test/
 └── host_stubs.c        # Host 测试模拟实现 (tick, context switch)
 ```
 
-### 4.2 自动编译器检测
+### 6.2 自动编译器检测
 
 ```c
 #if defined(HOST_TEST)
@@ -432,7 +523,7 @@ test/
 #endif
 ```
 
-### 4.3 抽象内容
+### 6.3 抽象内容
 
 | 抽象项 | 宏/函数 | 说明 |
 |--------|---------|------|

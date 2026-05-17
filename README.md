@@ -124,6 +124,7 @@ void task1(void) {
 | 文档 | 说明 |
 |------|------|
 | [快速开始](docs/quick-start.md) | 环境搭建、构建、运行示例 |
+| [配置系统](docs/kconfig.md) | TUI 菜单、预设配置、自定义配置 |
 | [架构设计](docs/architecture.md) | 系统架构、模块设计、内存布局 |
 | [API 参考](docs/api-reference.md) | 完整的 API 函数参考 |
 | [移植指南](docs/porting.md) | 移植到新芯片/编译器的指南 |
@@ -144,7 +145,7 @@ void task1(void) {
 │   │   └── semaphore.h     # 信号量
 │   └── hal/                # 硬件抽象层
 │       ├── hal.h           # HAL 主接口
-│       ├── hal_config.h    # 集中配置
+│       ├── hal_config.h    # 集中配置 (kconfig.sh 生成)
 │       ├── hal_types.h     # 统一类型定义
 │       ├── hal_gpio.h      # GPIO 操作宏
 │       ├── hal_sdcc_8051.h # SDCC 8051 实现
@@ -165,7 +166,17 @@ void task1(void) {
 │       ├── queue.c
 │       ├── event.c
 │       └── semaphore.c
-├── scripts/                # 构建和验证脚本
+├── configs/                # 预设配置文件
+│   ├── 8051_minimal.conf
+│   ├── 8051_standard.conf
+│   ├── 8051_ipc.conf
+│   ├── 8051_full.conf
+│   ├── stm32_minimal.conf
+│   ├── stm32_standard.conf
+│   ├── stm32_ipc.conf
+│   └── stm32_full.conf
+├── scripts/                # 构建和配置脚本
+│   ├── kconfig.sh          # TUI/CLI 配置工具
 │   ├── build_and_simulate.sh
 │   ├── verify_task_switch.sh
 │   └── run_host_tests.sh   # Host-based 测试
@@ -190,7 +201,43 @@ void task1(void) {
 
 ## 配置
 
-在 `include/hal/hal_config.h` 中按需启用模块以节省 Flash:
+### TUI 交互式配置 (推荐)
+
+```bash
+# 打开 TUI 菜单 (需要 dialog)
+./scripts/kconfig.sh
+
+# 或直接指定预设
+./scripts/kconfig.sh apply 8051_minimal
+./scripts/kconfig.sh apply stm32_full
+```
+
+**预设列表:**
+
+| 预设 | 平台 | 功能 | 适用场景 |
+|------|------|------|----------|
+| `8051_minimal` | 8051 | 调度器+内存 | 资源极度受限 |
+| `8051_standard` | 8051 | +互斥锁 | 一般 8051 应用 |
+| `8051_ipc` | 8051 | +队列/事件/信号量 | 多任务协作 |
+| `8051_full` | 8051 | 全部功能 | 扩展资源 8051 |
+| `stm32_minimal` | STM32 | 调度器+内存 | 裸机风格应用 |
+| `stm32_standard` | STM32 | +互斥锁 | 典型 STM32 应用 |
+| `stm32_ipc` | STM32 | +队列/事件/信号量 | 多任务通信 |
+| `stm32_full` | STM32 | 全部功能 | 资源充足应用 |
+
+### CLI 命令
+
+```bash
+./scripts/kconfig.sh list                          # 列出所有预设
+./scripts/kconfig.sh apply <preset>                # 应用预设
+./scripts/kconfig.sh apply -f my_config.conf       # 自定义文件
+./scripts/kconfig.sh show                          # 查看当前配置
+./scripts/kconfig.sh diff 8051_minimal 8051_full   # 对比预设
+```
+
+### 手动配置
+
+直接编辑 `include/hal/hal_config.h` (会被 kconfig.sh 覆盖):
 
 ```c
 #define HAL_USE_QUEUE           0   // 消息队列
@@ -201,7 +248,7 @@ void task1(void) {
 #define HAL_USE_STACK_CANARY    0   // 栈溢出检测
 ```
 
-启用模块后，需在 `platformio.ini` 的 `build_src_filter` 中移除对应的排除项。
+> 所有源文件已通过 `#if HAL_USE_*` 条件编译自动裁剪，无需修改 `platformio.ini`。
 
 ## 许可证
 

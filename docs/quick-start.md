@@ -209,6 +209,57 @@ void main(void) {
 
 > **注意:** Queue/Event/Semaphore/Software Timer 模块因 Flash 限制默认在 `platformio.ini` 中排除。可通过修改 `hal_config.h` 中的功能开关和 `platformio.ini` 的 `build_src_filter` 按需启用。
 
+## 配置系统
+
+MiniRTOS 提供基于 `dialog` 的 TUI 配置工具，支持按平台和场景一键切换配置。
+
+### TUI 交互式菜单
+
+```bash
+./scripts/kconfig.sh
+```
+
+运行后进入图形菜单：
+1. **选择平台** — 8051 或 STM32
+2. **选择预设** — minimal / standard / ipc / full
+3. **自定义编辑** — 使用表单修改每个参数
+4. **加载文件** — 从 `.conf` 文件导入配置
+
+### 预设列表
+
+| 预设 | 平台 | 功能 | Flash 占用 |
+|------|------|------|-----------|
+| `8051_minimal` | 8051 | 调度器+内存 | ~3.5KB |
+| `8051_standard` | 8051 | +互斥锁 | ~3.7KB |
+| `8051_ipc` | 8051 | +队列/事件/信号量/互斥锁 | ~4.5KB |
+| `8051_full` | 8051 | 全部功能 | ~6.0KB |
+| `stm32_minimal` | STM32 | 调度器+内存 | ~3.5KB |
+| `stm32_standard` | STM32 | +互斥锁 | ~3.7KB |
+| `stm32_ipc` | STM32 | +队列/事件/信号量/互斥锁 | ~3.7KB |
+| `stm32_full` | STM32 | 全部功能 | ~3.8KB |
+
+### CLI 快速切换
+
+```bash
+./scripts/kconfig.sh apply 8051_minimal     # 8051 最小配置
+./scripts/kconfig.sh apply stm32_full       # STM32 全功能
+./scripts/kconfig.sh show                   # 查看当前配置
+./scripts/kconfig.sh diff 8051_minimal 8051_full  # 对比差异
+```
+
+### 配置参数说明
+
+| 宏 | 说明 | 8051 典型值 | STM32 典型值 |
+|----|------|------------|-------------|
+| HAL_FOSC | 系统时钟 (Hz) | 11059200 | 72000000 |
+| HAL_TICK_HZ | 系统节拍频率 | 100 | 1000 |
+| HAL_MAX_TASKS | 最大任务数 | 4~8 | 16~32 |
+| HAL_MEM_POOL_SIZE | 内存池大小 | 64~256 | 512~2048 |
+| HAL_STACK_SIZE | 任务栈大小 | 32~48 | 128~512 |
+| HAL_TIME_SLICE | 时间片 (ticks) | 0~10 | 10 |
+
+> 所有源文件已通过 `#if HAL_USE_*` 条件编译自动裁剪，**无需修改 `platformio.ini`**。
+
 ## 配置参数
 
 在 `include/hal/hal_config.h` 中修改:
@@ -245,31 +296,33 @@ void main(void) {
 
 **解决方法:**
 
-1. **禁用不需要的模块** — 在 `hal_config.h` 中将不用的功能开关设为 0:
-   ```c
-   #define HAL_USE_QUEUE           0
-   #define HAL_USE_EVENT           0
-   #define HAL_USE_SEMAPHORE       0
-   #define HAL_USE_SOFTWARE_TIMER  0
+1. **使用 kconfig 切换到更小的预设**:
+   ```bash
+   ./scripts/kconfig.sh apply 8051_minimal
    ```
 
-2. **更新 `platformio.ini`** — 确保 `build_src_filter` 排除未启用的源文件:
+2. **使用 TUI 自定义配置** — 禁用不需要的模块:
+   ```bash
+   ./scripts/kconfig.sh
+   # 选择 8051 → Custom → 将不需要的功能设为 0
+   ```
+
+3. **手动编辑预设文件** — 修改 `configs/8051_*.conf`:
    ```ini
-   build_src_filter =
-     +<*>
-     -<rtos/queue.c>
-     -<rtos/event.c>
-     -<rtos/semaphore.c>
-     -<rtos/software_timer.c>
+   HAL_USE_QUEUE=0
+   HAL_USE_EVENT=0
+   HAL_USE_SEMAPHORE=0
+   HAL_USE_SOFTWARE_TIMER=0
+   ```
+   然后应用: `./scripts/kconfig.sh apply -f configs/8051_minimal.conf`
+
+4. **减小内存池和栈大小**:
+   ```bash
+   ./scripts/kconfig.sh
+   # 选择 8051 → Custom → 减小 HAL_MEM_POOL_SIZE 和 HAL_STACK_SIZE
    ```
 
-3. **减小内存池和栈大小** — 如果 RAM 也紧张:
-   ```c
-   #define HAL_MEM_POOL_SIZE 48   // 从 64 减小
-   #define HAL_STACK_SIZE    24   // 从 32 减小
-   ```
-
-4. **检查当前 Flash 使用** — 编译后查看输出:
+5. **检查当前 Flash 使用** — 编译后查看输出:
    ```
    Flash: [======    ]  68.5% (used 5615 bytes from 8192 bytes)
    ```
@@ -337,33 +390,22 @@ void main(void) {
 
 ### 如何启用/禁用模块
 
-**步骤:**
+**使用 kconfig (推荐):**
 
-1. **修改 `hal_config.h`** — 设置功能开关:
-   ```c
-   #define HAL_USE_QUEUE     1  // 启用队列
-   #define HAL_USE_EVENT     1  // 启用事件组
-   ```
+```bash
+# 方法 1: TUI 菜单
+./scripts/kconfig.sh
+# 选择平台 → Custom → 修改功能开关 → Apply
 
-2. **修改 `platformio.ini`** — 移除对应源文件的排除:
-   ```ini
-   build_src_filter =
-     +<*>
-     ; 移除 -<rtos/queue.c> 以启用队列
-     ; 移除 -<rtos/event.c> 以启用事件组
-     -<rtos/semaphore.c>
-     -<rtos/software_timer.c>
-   ```
+# 方法 2: CLI 切换预设
+./scripts/kconfig.sh apply 8051_full    # 启用全部
+./scripts/kconfig.sh apply 8051_minimal # 仅核心
 
-3. **重新编译** — 运行 `pio run` 检查 Flash 使用:
-   ```bash
-   pio run
-   ```
-
-4. **验证功能** — 运行单元测试确保模块正常工作:
-   ```bash
-   bash scripts/run_host_tests.sh
-   ```
+# 方法 3: 自定义配置文件
+cp configs/8051_standard.conf configs/my_config.conf
+# 编辑 my_config.conf，修改 HAL_USE_* 值
+./scripts/kconfig.sh apply -f configs/my_config.conf
+```
 
 **模块 Flash 占用参考:**
 

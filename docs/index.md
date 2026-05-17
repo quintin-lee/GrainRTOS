@@ -5,6 +5,7 @@
 | 文档 | 说明 |
 |------|------|
 | [快速开始](quick-start.md) | 环境搭建、构建、运行示例 |
+| [配置系统](kconfig.md) | TUI 菜单、预设配置、自定义配置 |
 | [架构设计](architecture.md) | 系统架构、模块设计、内存布局 |
 | [API 参考](api-reference.md) | 完整的 API 函数参考 |
 | [移植指南](porting.md) | 移植到新芯片/编译器的指南 |
@@ -46,7 +47,11 @@
 │       ├── queue.c
 │       ├── event.c
 │       └── semaphore.c
+├── configs/                # 预设配置文件
+│   ├── 8051_*.conf         # 8051 平台预设
+│   └── stm32_*.conf        # STM32 平台预设
 ├── scripts/
+│   ├── kconfig.sh          # TUI/CLI 配置工具
 │   ├── build_and_simulate.sh   # 构建+模拟
 │   ├── verify_simulation.sh    # 模拟验证
 │   ├── verify_task_switch.sh   # 任务切换验证
@@ -64,6 +69,7 @@
 ## 快速导航
 
 - **新用户**: 从 [快速开始](quick-start.md) 开始
+- **配置系统**: 阅读 [配置系统](kconfig.md) 了解 TUI 菜单和预设
 - **开发者**: 阅读 [架构设计](architecture.md) 了解系统
 - **API 查询**: 查阅 [API 参考](api-reference.md)
 - **移植工作**: 参考 [移植指南](porting.md)
