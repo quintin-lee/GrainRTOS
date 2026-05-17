@@ -2226,13 +2226,8 @@ void test_sw_timer_callback_order(void) {
 
     sw_timer_init();
 
-    static int call_order[4];
-    static int order_idx = 0;
     void cb_ordered(void) {
-        if (order_idx < 4) {
-            // We can't easily track which timer fired, but we know
-            // timers are processed in pool order (0, 1, 2, 3)
-        }
+        // Timers are processed in pool order (0, 1, 2, 3)
     }
 
     hal_u8 id0 = sw_timer_create(1, TIMER_MODE_ONE_SHOT, cb_ordered);
