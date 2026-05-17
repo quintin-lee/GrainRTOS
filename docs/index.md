@@ -61,7 +61,9 @@
 ├── lib/                    # 外部库
 ├── test/                   # 测试代码
 │   ├── test_rtos.c         # 单元测试用例 (40 cases)
+│   ├── test_integration.c  # 集成测试用例 (14 cases)
 │   ├── test_runner.h/c     # 测试框架
+│   ├── task_runner.h/c     # 真实任务执行引擎 (setjmp/longjmp)
 │   └── host_stubs.c        # Host 模拟实现
 └── platformio.ini          # 构建配置
 ```

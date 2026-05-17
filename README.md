@@ -3,7 +3,7 @@
 [![PlatformIO](https://img.shields.io/badge/PlatformIO-STC89C52RC-blue)](https://platformio.org/)
 [![SDCC](https://img.shields.io/badge/Compiler-SDCC%204.1.0-green)](https://sdcc.sourceforge.net/)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
-[![Tests](https://img.shields.io/badge/Tests-151%2F151%20passing-brightgreen)](scripts/run_host_tests.sh)
+[![Tests](https://img.shields.io/badge/Tests-557%2F557%20passing-brightgreen)](scripts/run_host_tests.sh)
 
 针对 8051 微控制器设计的轻量级**抢占式**实时操作系统，通过 HAL 层支持跨平台移植 (8051/STM32)。
 
@@ -56,7 +56,7 @@ bash scripts/run_host_tests.sh
 bash scripts/run_host_tests.sh
 ```
 
-测试覆盖 8 个模块、40 个测试用例、151 个断言:
+测试覆盖 8 个模块、54 个测试用例、557 个断言:
 
 | 模块 | 用例数 | 覆盖内容 |
 |------|--------|----------|
@@ -68,6 +68,26 @@ bash scripts/run_host_tests.sh
 | Event | 4 | 置位清除/WAIT ANY/WAIT ALL/阻塞唤醒 |
 | Queue | 5 | 收发/FIFO/满条件/回绕/空接收 |
 | Software Timer | 8 | 创建/单次/周期/停止重启/删除/多定时器/池限制 |
+| **Integration** | **14** | **任务切换/事件驱动/多任务协作/压力测试** |
+
+### 集成测试覆盖
+
+| Phase | 测试 | 说明 |
+|-------|------|------|
+| Phase 1 | 任务创建和执行 | 验证任务创建、状态管理、基本执行 |
+| | 任务延时和唤醒 | 验证 task_delay() 阻塞和 tick 到期唤醒 |
+| | 任务 yield 和轮换 | 验证 task_yield() 触发调度器轮换 |
+| | 优先级抢占 | 验证高优先级任务抢占低优先级 |
+| | 时间片轮转 | 验证同优先级任务时间片轮转 |
+| Phase 2 | 事件组阻塞/唤醒 | 验证 EVENT_WAIT_ANY 模式 |
+| | 事件组 WAIT_ALL | 验证多事件标志同时等待 |
+| | 信号量生产者-消费者 | 验证 sem_take/give 同步模式 |
+| | 队列 FIFO IPC | 验证 queue_send/receive FIFO 顺序 |
+| | 事件超时 | 验证 event_group_wait_timeout() 超时机制 |
+| Phase 3 | 多任务+多IPC | 验证协调器+工人+收集器协作场景 |
+| | 优先级+事件组合 | 验证不同优先级任务通过事件同步 |
+| | 定时器+任务延时 | 验证软件定时器与任务延时交互 |
+| | 压力测试 | 验证 4 任务长时间运行稳定性 |
 
 ### 编写应用
 
@@ -182,7 +202,9 @@ void task1(void) {
 │   └── run_host_tests.sh   # Host-based 测试
 ├── test/                   # 测试代码
 │   ├── test_rtos.c         # 单元测试用例 (40 cases)
+│   ├── test_integration.c  # 集成测试用例 (14 cases)
 │   ├── test_runner.h/c     # 测试框架
+│   ├── task_runner.h/c     # 真实任务执行引擎 (setjmp/longjmp)
 │   └── host_stubs.c        # Host 模拟实现
 ├── docs/                   # 文档
 ├── examples/               # 示例代码
