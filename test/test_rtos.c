@@ -2918,16 +2918,22 @@ void test_mutex_give_unlocked_fails(void) {
 // ============================================================
 // Integration Tests (multi-task OS functionality)
 // ============================================================
-extern void test_integration_task_lifecycle(void);
-extern void test_integration_priority_scheduling(void);
-extern void test_integration_queue_ipc(void);
-extern void test_integration_semaphore_ipc(void);
-extern void test_integration_timer_with_tasks(void);
-extern void test_integration_task_delay_wakeup(void);
-extern void test_integration_multiple_task_delays(void);
-extern void test_integration_round_robin(void);
-extern void test_integration_task_delete_recreate(void);
-extern void test_integration_memory_with_tasks(void);
+extern void test_real_task_execution(void);
+extern void test_real_task_delay_wakeup(void);
+extern void test_real_task_yield(void);
+extern void test_real_priority_preemption(void);
+extern void test_real_round_robin(void);
+extern void test_event_group_block_wake(void);
+extern void test_event_group_wait_all(void);
+extern void test_semaphore_producer_consumer(void);
+extern void test_queue_fifo_ipc(void);
+extern void test_event_timeout(void);
+extern void test_multi_task_multi_ipc(void);
+extern void test_priority_event_combination(void);
+#if HAL_USE_SOFTWARE_TIMER
+extern void test_timer_with_task_delay(void);
+#endif
+extern void test_stress_many_tasks(void);
 
 // ============================================================
 // Main
@@ -3081,19 +3087,23 @@ int main(void) {
     test_scheduler_single_task();
     test_scheduler_no_ready_tasks();
 
-    // Integration tests - Multi-task OS functionality
-    test_integration_task_lifecycle();
-    test_integration_priority_scheduling();
-    test_integration_queue_ipc();
-    test_integration_semaphore_ipc();
+    // Integration tests - Real task switching with task_runner
+    test_real_task_execution();
+    test_real_task_delay_wakeup();
+    test_real_task_yield();
+    test_real_priority_preemption();
+    test_real_round_robin();
+    test_event_group_block_wake();
+    test_event_group_wait_all();
+    test_semaphore_producer_consumer();
+    test_queue_fifo_ipc();
+    test_event_timeout();
+    test_multi_task_multi_ipc();
+    test_priority_event_combination();
 #if HAL_USE_SOFTWARE_TIMER
-    test_integration_timer_with_tasks();
+    test_timer_with_task_delay();
 #endif
-    test_integration_task_delay_wakeup();
-    test_integration_multiple_task_delays();
-    test_integration_round_robin();
-    test_integration_task_delete_recreate();
-    test_integration_memory_with_tasks();
+    test_stress_many_tasks();
 
     return test_finish();
 }

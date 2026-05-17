@@ -223,16 +223,20 @@ void task_runner_run(uint32_t max_ticks) {
         if (jmp_result == 0) {
             /* First time here: execute current task */
             if (!task_exec_ctx[current_task].initialized) {
-                /* First time running this task */
+                /* First time running this task - save context before calling */
                 task_exec_ctx[current_task].initialized = 1;
                 task_exec_ctx[current_task].running = 1;
                 
-                /* Call task function directly */
-                task_table[current_task].task_func();
-                
-                /* Task returned (shouldn't happen for infinite loops) */
-                task_table[current_task].state = TASK_DELETED;
-                task_exec_ctx[current_task].running = 0;
+                /* Save return point for this task, then call task function */
+                if (setjmp(task_exec_ctx[current_task].env) == 0) {
+                    /* First entry: call task function */
+                    task_table[current_task].task_func();
+                    
+                    /* Task returned (shouldn't happen for infinite loops) */
+                    task_table[current_task].state = TASK_DELETED;
+                    task_exec_ctx[current_task].running = 0;
+                }
+                /* If we get here, we returned from a yield/delay longjmp */
             } else {
                 /* Resume from saved point */
                 task_exec_ctx[current_task].running = 1;
