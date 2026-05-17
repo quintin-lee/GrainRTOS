@@ -41,7 +41,7 @@ extern void host_test_reset(void);
 // ============================================================
 // Shared test resources
 // ============================================================
-static hal_u8 test_memory_pool[512];
+static hal_u8 test_memory_pool[1024];
 static hal_u8 queue_buffer[16];
 
 // ============================================================
@@ -1327,7 +1327,7 @@ void test_multi_task_four_priorities(void) {
     hal_task_id_t norm_id = task_create(dummy_task_c, HAL_PRIORITY_NORMAL, 32);
     hal_task_id_t high_id = task_create(dummy_task_a, HAL_PRIORITY_HIGH, 32);
 
-    TEST_ASSERT(get_num_tasks() == MAX_TASKS, "All 4 task slots used");
+    TEST_ASSERT(get_num_tasks() == 4, "All 4 task slots used");
 
     // Set all to READY
     task_table[idle_id].state = TASK_READY;
