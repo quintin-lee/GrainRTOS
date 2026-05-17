@@ -51,6 +51,12 @@ gcc -c -o "$BUILD_DIR/software_timer.o" "$SRC_DIR/software_timer.c" $INCLUDES $F
 echo "  Compiling host_stubs.c..."
 gcc -c -o "$BUILD_DIR/host_stubs.o" "$TEST_DIR/host_stubs.c" $INCLUDES $FEATURES -Wall
 
+# echo "  Compiling task_runner.c..."
+# gcc -c -o "$BUILD_DIR/task_runner.o" "$TEST_DIR/task_runner.c" $INCLUDES $FEATURES -Wall
+
+# echo "  Compiling test_integration.c..."
+# gcc -c -o "$BUILD_DIR/test_integration.o" "$TEST_DIR/test_integration.c" $INCLUDES $FEATURES -Wall
+
 # Link test runner with all modules
 echo "  Linking test_rtos..."
 gcc -o "$BUILD_DIR/test_rtos" \

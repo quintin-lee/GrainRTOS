@@ -2916,6 +2916,22 @@ void test_mutex_give_unlocked_fails(void) {
 }
 
 // ============================================================
+// Integration Tests (real task execution) - TEMPORARILY DISABLED
+// ============================================================
+/*
+extern void test_integration_basic_task_execution(void);
+extern void test_integration_priority_scheduling(void);
+extern void test_integration_task_yield(void);
+extern void test_integration_queue_ipc(void);
+extern void test_integration_semaphore_ipc(void);
+extern void test_integration_event_group_ipc(void);
+extern void test_integration_mutex_priority_inheritance(void);
+extern void test_integration_round_robin(void);
+extern void test_integration_software_timer_with_tasks(void);
+extern void test_integration_task_delete_recreate(void);
+*/
+
+// ============================================================
 // Main
 // ============================================================
 int main(void) {
@@ -3066,6 +3082,23 @@ int main(void) {
     // Scheduler tests
     test_scheduler_single_task();
     test_scheduler_no_ready_tasks();
+
+    // Integration tests (real task execution) - TEMPORARILY DISABLED
+    /*
+    printf("\n=================================\n");
+    printf("  Integration Tests (Real Tasks)\n");
+    printf("=================================\n");
+    test_integration_basic_task_execution();
+    test_integration_priority_scheduling();
+    test_integration_task_yield();
+    test_integration_queue_ipc();
+    test_integration_semaphore_ipc();
+    test_integration_event_group_ipc();
+    test_integration_mutex_priority_inheritance();
+    test_integration_round_robin();
+    test_integration_software_timer_with_tasks();
+    test_integration_task_delete_recreate();
+    */
 
     return test_finish();
 }
