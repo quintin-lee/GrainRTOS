@@ -39,9 +39,9 @@ extern void host_test_delay(uint32_t ticks);
 extern void host_test_reset(void);
 
 // ============================================================
-// Shared test resources
+// Shared test resources (visible to integration tests)
 // ============================================================
-static hal_u8 test_memory_pool[1024];
+hal_u8 test_memory_pool[1024];
 static hal_u8 queue_buffer[16];
 
 // ============================================================
@@ -2918,7 +2918,16 @@ void test_mutex_give_unlocked_fails(void) {
 // ============================================================
 // Integration Tests (multi-task OS functionality)
 // ============================================================
-// Note: Integration tests are defined inline below
+extern void test_integration_task_lifecycle(void);
+extern void test_integration_priority_scheduling(void);
+extern void test_integration_queue_ipc(void);
+extern void test_integration_semaphore_ipc(void);
+extern void test_integration_timer_with_tasks(void);
+extern void test_integration_task_delay_wakeup(void);
+extern void test_integration_multiple_task_delays(void);
+extern void test_integration_round_robin(void);
+extern void test_integration_task_delete_recreate(void);
+extern void test_integration_memory_with_tasks(void);
 
 // ============================================================
 // Main
@@ -3072,32 +3081,19 @@ int main(void) {
     test_scheduler_single_task();
     test_scheduler_no_ready_tasks();
 
-    // Integration tests - DISABLED (linking issues)
-    /*
-    printf("\n=================================\n");
-    printf("  Integration Tests (Multi-Task)\n");
-    printf("=================================\n");
+    // Integration tests - Multi-task OS functionality
     test_integration_task_lifecycle();
-    printf("DEBUG: After lifecycle test\n");
     test_integration_priority_scheduling();
-    printf("DEBUG: After priority test\n");
     test_integration_queue_ipc();
-    printf("DEBUG: After queue test\n");
     test_integration_semaphore_ipc();
-    printf("DEBUG: After semaphore test\n");
+#if HAL_USE_SOFTWARE_TIMER
     test_integration_timer_with_tasks();
-    printf("DEBUG: After timer test\n");
+#endif
     test_integration_task_delay_wakeup();
-    printf("DEBUG: After delay wakeup test\n");
     test_integration_multiple_task_delays();
-    printf("DEBUG: After multiple delays test\n");
     test_integration_round_robin();
-    printf("DEBUG: After round robin test\n");
     test_integration_task_delete_recreate();
-    printf("DEBUG: After delete recreate test\n");
     test_integration_memory_with_tasks();
-    printf("DEBUG: After memory test\n");
-    */
 
     return test_finish();
 }

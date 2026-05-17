@@ -116,6 +116,23 @@ declare -A CONFIG_HELP=(
 # Global config values
 declare -A CONFIG_VALUES
 
+# Initialize CONFIG_VALUES with defaults
+init_config_values() {
+    for key in "${!CONFIG_DEFAULTS[@]}"; do
+        CONFIG_VALUES["$key"]="${CONFIG_DEFAULTS[$key]}"
+    done
+    # If hal_config.h exists, load current values
+    if [[ -f "$HAL_CONFIG" ]]; then
+        for key in "${CONFIG_KEYS[@]}"; do
+            local val
+            val=$(grep "#define $key " "$HAL_CONFIG" 2>/dev/null | awk '{print $NF}' | sed 's/UL$//') || true
+            if [[ -n "$val" ]]; then
+                CONFIG_VALUES["$key"]="$val"
+            fi
+        done
+    fi
+}
+
 # ============================================================
 # Core Functions
 # ============================================================
@@ -508,6 +525,7 @@ do_load_preset() {
 
 # Main menuconfig loop
 menuconfig_main() {
+    init_config_values
     while true; do
         local choice
         choice=$(dialog --backtitle "$BACKTITLE" \

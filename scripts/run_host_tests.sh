@@ -48,8 +48,11 @@ gcc -c -o "$BUILD_DIR/queue.o" "$SRC_DIR/queue.c" $INCLUDES $FEATURES -Wall
 echo "  Compiling software_timer.c..."
 gcc -c -o "$BUILD_DIR/software_timer.o" "$SRC_DIR/software_timer.c" $INCLUDES $FEATURES -Wall
 
-echo "  Compiling host_stubs.c..."
-gcc -c -o "$BUILD_DIR/host_stubs.o" "$TEST_DIR/host_stubs.c" $INCLUDES $FEATURES -Wall
+echo "  Compiling context_host.c..."
+gcc -c -o "$BUILD_DIR/context_host.o" "$TEST_DIR/context_host.c" $INCLUDES $FEATURES -Wall
+
+echo "  Compiling test_integration.c..."
+gcc -c -o "$BUILD_DIR/test_integration.o" "$TEST_DIR/test_integration.c" $INCLUDES $FEATURES -Wall
 
 # Link test runner with all modules
 echo "  Linking test_rtos..."
@@ -64,7 +67,8 @@ gcc -o "$BUILD_DIR/test_rtos" \
     "$BUILD_DIR/event.o" \
     "$BUILD_DIR/queue.o" \
     "$BUILD_DIR/software_timer.o" \
-    "$BUILD_DIR/host_stubs.o" \
+    "$BUILD_DIR/context_host.o" \
+    "$BUILD_DIR/test_integration.o" \
     $INCLUDES $FEATURES \
     -Wall -Wextra -g
 

@@ -172,4 +172,48 @@ hal_tick_count_t hal_get_tick_count(void);
 
 /** @} */
 
+/**
+ * @defgroup host_context_inspection 上下文检查辅助函数
+ * @{
+ */
+
+/**
+ * @brief 获取任务的模拟 SFR 状态
+ *
+ * @param task_id 任务 ID
+ * @return 指向任务模拟 SFR 的指针（无效 ID 返回 NULL）
+ */
+const void * host_test_get_sfrs(hal_task_id_t task_id);
+
+/**
+ * @brief 获取当前模拟 SFR 状态
+ *
+ * @return 指向当前 SFR 的指针
+ */
+const void * host_test_get_current_sfrs(void);
+
+/**
+ * @brief 设置模拟 ACC 寄存器
+ *
+ * @param value ACC 值
+ */
+void host_test_set_acc(hal_u8 value);
+
+/**
+ * @brief 获取模拟 ACC 寄存器
+ *
+ * @return 当前 ACC 值
+ */
+hal_u8 host_test_get_acc(void);
+
+/**
+ * @brief 验证上下文帧完整性
+ *
+ * @param task_id 任务 ID
+ * @return HAL_TRUE 如果帧有效，HAL_FALSE 否则
+ */
+hal_bool host_test_verify_context_frame(hal_task_id_t task_id);
+
+/** @} */
+
 #endif /* HAL_HOST_H */

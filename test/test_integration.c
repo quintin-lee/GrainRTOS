@@ -24,12 +24,26 @@
 /* Note: dummy_task_a/b/c are defined in test_rtos.c */
 
 /* ============================================================
+ * Shared test resources from test_rtos.c
+ * ============================================================ */
+extern hal_u8 test_memory_pool[1024];
+extern void dummy_task_a(void);
+extern void dummy_task_b(void);
+extern void dummy_task_c(void);
+
+/* ============================================================
  * Shared test variables
  * ============================================================ */
 static volatile int task_a_runs;
 static volatile int task_b_runs;
 static volatile int task_c_runs;
 static volatile int test_done;
+
+/* ============================================================
+ * Timer test callback (file-scope to avoid nested function issues)
+ * ============================================================ */
+static volatile int timer_callback_count;
+static void timer_cb(void) { timer_callback_count++; }
 
 /* ============================================================
  * Helper: Reset shared state
@@ -169,9 +183,7 @@ void test_integration_timer_with_tasks(void) {
     reset_shared_state();
 
     sw_timer_init();
-
-    volatile int callback_count = 0;
-    void timer_cb(void) { callback_count++; }
+    timer_callback_count = 0;
 
     hal_u8 timer_id = sw_timer_create(2, TIMER_MODE_PERIODIC, timer_cb);
     TEST_ASSERT(timer_id != HAL_TASK_ID_INVALID, "Timer created");
@@ -180,7 +192,7 @@ void test_integration_timer_with_tasks(void) {
     sim_ticks(10);
 
     /* Timer with interval 2 should fire ~5 times */
-    TEST_ASSERT(callback_count >= 3, "Timer callback fired multiple times");
+    TEST_ASSERT(timer_callback_count >= 3, "Timer callback fired multiple times");
 }
 #endif
 
