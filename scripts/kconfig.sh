@@ -1,9 +1,10 @@
 #!/bin/bash
 #
-# kconfig.sh - RTOS Kernel Configuration Generator with TUI (dialog)
+# kconfig.sh - RTOS Kernel Configuration Generator
+#              RT-Thread style menuconfig interface
 #
 # Usage:
-#   ./scripts/kconfig.sh                                # TUI menu (default)
+#   ./scripts/kconfig.sh                                # TUI menuconfig (default)
 #   ./scripts/kconfig.sh list                          # List available presets
 #   ./scripts/kconfig.sh apply <preset>                # Apply a preset config
 #   ./scripts/kconfig.sh apply -f <config_file>        # Apply custom config file
@@ -27,32 +28,18 @@ CYAN='\033[0;36m'
 BOLD='\033[1m'
 NC='\033[0m'
 
-BACKTITLE="RTOS Kernel Configuration v2.0"
+BACKTITLE="MiniRTOS Configuration"
 
-# All config keys in display order
+# ============================================================
+# Configuration Data (RT-Thread Kconfig style)
+# ============================================================
+
+# All config keys
 CONFIG_KEYS=(
     HAL_FOSC HAL_TICK_HZ HAL_MAX_TASKS HAL_MEM_POOL_SIZE HAL_STACK_SIZE
     HAL_USE_QUEUE HAL_USE_EVENT HAL_USE_SEMAPHORE HAL_USE_MUTEX
     HAL_USE_SOFTWARE_TIMER HAL_USE_IDLE_SLEEP HAL_USE_WDT
     HAL_USE_STACK_CANARY HAL_TIME_SLICE
-)
-
-# Labels for form display
-declare -A CONFIG_LABELS=(
-    ["HAL_FOSC"]="System clock (Hz)"
-    ["HAL_TICK_HZ"]="Tick frequency (Hz)"
-    ["HAL_MAX_TASKS"]="Max tasks"
-    ["HAL_MEM_POOL_SIZE"]="Memory pool (bytes)"
-    ["HAL_STACK_SIZE"]="Stack size (bytes)"
-    ["HAL_USE_QUEUE"]="Message queue (0/1)"
-    ["HAL_USE_EVENT"]="Event flags (0/1)"
-    ["HAL_USE_SEMAPHORE"]="Semaphore (0/1)"
-    ["HAL_USE_MUTEX"]="Mutex lock (0/1)"
-    ["HAL_USE_SOFTWARE_TIMER"]="Software timer (0/1)"
-    ["HAL_USE_IDLE_SLEEP"]="Idle sleep (0/1)"
-    ["HAL_USE_WDT"]="Watchdog (0/1)"
-    ["HAL_USE_STACK_CANARY"]="Stack canary (0/1)"
-    ["HAL_TIME_SLICE"]="Time-slice (ticks)"
 )
 
 # Default values
@@ -106,6 +93,24 @@ declare -A PLATFORM_DEFAULTS_STM32=(
     ["HAL_USE_WDT"]="0"
     ["HAL_USE_STACK_CANARY"]="0"
     ["HAL_TIME_SLICE"]="10"
+)
+
+# Help text for each option (RT-Thread style)
+declare -A CONFIG_HELP=(
+    ["HAL_FOSC"]="System clock frequency in Hz.\n\n8051:  11059200 (standard crystal)\nSTM32: 72000000 (PLL from 8MHz HSE)"
+    ["HAL_TICK_HZ"]="System tick frequency (interrupts per second).\n\nHigher values give finer time resolution\nbut increase interrupt overhead.\n\n8051:  100 Hz (10ms tick)\nSTM32: 1000 Hz (1ms tick)"
+    ["HAL_MAX_TASKS"]="Maximum number of tasks that can be\ncreated simultaneously.\n\nEach task consumes a TCB entry (~15 bytes)."
+    ["HAL_MEM_POOL_SIZE"]="Total size of the heap memory pool in bytes.\nUsed for dynamic task stack allocation.\n\nMust fit in available RAM."
+    ["HAL_STACK_SIZE"]="Default stack size allocated for each task\nin bytes.\n\n8051:  32-48 bytes typical\nSTM32: 128-512 bytes typical"
+    ["HAL_USE_QUEUE"]="Enable message queue (FIFO) support.\n\nProvides inter-task message passing\nvia queue_send/queue_receive.\n\nFlash cost: ~0.8KB"
+    ["HAL_USE_EVENT"]="Enable event flags group support.\n\nProvides bit-level event synchronization\nwith WAIT_ANY and WAIT_ALL modes.\n\nFlash cost: ~0.6KB"
+    ["HAL_USE_SEMAPHORE"]="Enable counting semaphore support.\n\nUsed for resource counting and\ntask synchronization.\n\nFlash cost: ~0.4KB"
+    ["HAL_USE_MUTEX"]="Enable mutex with priority inheritance.\n\nPrevents priority inversion by temporarily\nboosting the lock holder's priority.\n\nFlash cost: ~0.5KB"
+    ["HAL_USE_SOFTWARE_TIMER"]="Enable software timer support.\n\nTimers are processed in tick ISR.\nSupports ONE_SHOT and PERIODIC modes.\n\nFlash cost: ~0.7KB"
+    ["HAL_USE_IDLE_SLEEP"]="Enable idle task to enter low-power mode\nwhen no tasks are ready.\n\nReduces power consumption during idle."
+    ["HAL_USE_WDT"]="Enable watchdog timer support.\n\nCall hal_wdt_feed() periodically to\nprevent system reset."
+    ["HAL_USE_STACK_CANARY"]="Enable stack overflow detection.\n\nFills task stack with 0xA5 pattern.\nUse mem_check_stack_canary() to verify.\n\nFlash cost: ~0.2KB"
+    ["HAL_TIME_SLICE"]="Time-slice round-robin period in ticks.\n\n> 0: Enable time-slice scheduling\n= 0: Pure priority scheduling only\n\nAt 100Hz: 5 ticks = 50ms"
 )
 
 # Global config values
@@ -258,251 +263,276 @@ apply_config() {
     generate_header "$source_desc" > "$HAL_CONFIG"
 }
 
-build_summary_text() {
-    local text=""
-    text+="Configuration Applied!\n\n"
-    text+="Source: $1\n"
-    text+="Output: $HAL_CONFIG\n\n"
-    text+="Key Settings:\n"
-    text+="  HAL_FOSC        = ${CONFIG_VALUES[HAL_FOSC]}\n"
-    text+="  HAL_TICK_HZ     = ${CONFIG_VALUES[HAL_TICK_HZ]}\n"
-    text+="  HAL_MAX_TASKS   = ${CONFIG_VALUES[HAL_MAX_TASKS]}\n"
-    text+="  HAL_MEM_POOL    = ${CONFIG_VALUES[HAL_MEM_POOL_SIZE]}\n"
-    text+="  HAL_STACK_SIZE  = ${CONFIG_VALUES[HAL_STACK_SIZE]}\n"
-    text+="  HAL_TIME_SLICE  = ${CONFIG_VALUES[HAL_TIME_SLICE]}\n\n"
-    text+="Features:\n"
-    for key in HAL_USE_QUEUE HAL_USE_EVENT HAL_USE_SEMAPHORE HAL_USE_MUTEX \
-               HAL_USE_SOFTWARE_TIMER HAL_USE_IDLE_SLEEP HAL_USE_WDT HAL_USE_STACK_CANARY; do
-        local short_name="${key#HAL_USE_}"
-        local val="${CONFIG_VALUES[$key]}"
-        if [[ "$val" == "1" ]]; then
-            text+="  [ON]  $short_name\n"
-        else
-            text+="  [OFF] $short_name\n"
-        fi
-    done
-    echo -e "$text"
-}
-
 # ============================================================
-# TUI Functions using dialog
+# RT-Thread Style Menuconfig
 # ============================================================
 
-tui_main_menu() {
-    local choice
-    choice=$(dialog --backtitle "$BACKTITLE" \
-        --title "RTOS Kernel Configuration" \
-        --menu "Select Target Platform:" \
-        15 55 6 \
-        "8051"  "STC89C52RC - Limited RAM/ROM, SDCC" \
-        "stm32" "Cortex-M - More resources, GCC" \
-        2>&1 >/dev/tty)
-
-    case "$choice" in
-        8051) tui_8051_menu ;;
-        stm32) tui_stm32_menu ;;
-        *) return 1 ;;
-    esac
-}
-
-tui_platform_menu() {
-    local platform="$1"
-    local title display_platform
-
-    if [[ "$platform" == "8051" ]]; then
-        title="8051 Platform - Select Preset"
-        display_platform="8051"
-    else
-        title="STM32 Platform - Select Preset"
-        display_platform="STM32"
-    fi
-
-    local choice
-    choice=$(dialog --backtitle "$BACKTITLE" \
-        --title "$title" \
-        --menu "Choose a configuration preset:" \
-        15 60 7 \
-        "minimal"    "Scheduler + Memory only" \
-        "standard"   "+ Mutex lock" \
-        "ipc"        "Queue + Event + Semaphore + Mutex" \
-        "full"       "All features enabled" \
-        "" "---" \
-        "custom"     "Edit configuration manually" \
-        "loadfile"   "Load from config file" \
-        2>&1 >/dev/tty)
-
-    case "$choice" in
-        minimal|standard|ipc|full)
-            tui_apply_preset "${display_platform,,}_${choice}" "$display_platform"
-            ;;
-        custom)
-            tui_custom_config "$display_platform"
-            ;;
-        loadfile)
-            tui_load_file
-            ;;
-        *) return 1 ;;
-    esac
-}
-
-tui_8051_menu() { tui_platform_menu "8051"; }
-tui_stm32_menu() { tui_platform_menu "stm32"; }
-
-tui_apply_preset() {
-    local preset_name="$1"
-    local platform="$2"
-    local config_file="$CONFIGS_DIR/${preset_name}.conf"
-
-    if [[ ! -f "$config_file" ]]; then
-        dialog --backtitle "$BACKTITLE" \
-            --title "Error" \
-            --msgbox "Preset '$preset_name' not found!\n\nExpected: $config_file" \
-            10 55 2>/dev/tty
-        return
-    fi
-
-    parse_config "$config_file"
-    apply_config "preset: $preset_name"
-
-    local summary
-    summary=$(build_summary_text "Preset: $preset_name ($platform)")
-
+# Show help text at bottom of screen
+show_help() {
+    local key="$1"
+    local help_text="${CONFIG_HELP[$key]:-No help available.}"
     dialog --backtitle "$BACKTITLE" \
-        --title "Configuration Applied" \
-        --msgbox "$summary" \
-        25 60 2>/dev/tty
+        --title "Help" \
+        --msgbox "$help_text" \
+        15 60 2>/dev/tty
 }
 
-tui_custom_config() {
-    local platform="$1"
-
-    # Initialize with platform defaults
-    if [[ "$platform" == "8051" ]]; then
-        for key in "${CONFIG_KEYS[@]}"; do
-            CONFIG_VALUES["$key"]="${PLATFORM_DEFAULTS_8051[$key]:-${CONFIG_DEFAULTS[$key]}}"
-        done
-    else
-        for key in "${CONFIG_KEYS[@]}"; do
-            CONFIG_VALUES["$key"]="${PLATFORM_DEFAULTS_STM32[$key]:-${CONFIG_DEFAULTS[$key]}}"
-        done
-    fi
-
-    local height=24
-    local form_height=14
-
+# RT-Thread style main menu
+menu_main() {
+    local choice
     while true; do
-        # Build form arguments
-        local form_args=()
-        local row=1
-        for key in "${CONFIG_KEYS[@]}"; do
-            form_args+=("${CONFIG_LABELS[$key]}" "$row" 1 "${CONFIG_VALUES[$key]}" "$row" 24 20 15)
-            ((row++))
-        done
+        choice=$(dialog --backtitle "$BACKTITLE" \
+            --title "MiniRTOS Configuration" \
+            --menu "" 16 60 7 \
+            "Hardware Settings"    "Clock, memory, and platform" \
+            "Kernel Config"        "Task, tick, and scheduling" \
+            "RT-Thread Components" "Queue, Event, Semaphore, Mutex" \
+            "Power Management"     "Idle sleep, watchdog" \
+            "" "---" \
+            "Save"                 "Save configuration" \
+            2>&1 >/dev/tty) || return 1
 
-        local result
+        case "$choice" in
+            "Hardware Settings")    menu_hardware ;;
+            "Kernel Config")        menu_kernel ;;
+            "RT-Thread Components") menu_components ;;
+            "Power Management")     menu_power ;;
+            "Save")                 do_save ;;
+            "") continue ;;
+        esac
+    done
+}
+
+# Hardware Settings submenu
+menu_hardware() {
+    local result
+    result=$(dialog --backtitle "$BACKTITLE" \
+        --title "Hardware Settings" \
+        --form "" 16 60 6 \
+        "System clock (Hz)"      1 1 "${CONFIG_VALUES[HAL_FOSC]}"         1 25 15 15 \
+        "Tick frequency (Hz)"    2 1 "${CONFIG_VALUES[HAL_TICK_HZ]}"      2 25 8 8 \
+        "Max tasks"              3 1 "${CONFIG_VALUES[HAL_MAX_TASKS]}"    3 25 5 5 \
+        "Memory pool (bytes)"    4 1 "${CONFIG_VALUES[HAL_MEM_POOL_SIZE]}" 4 25 8 8 \
+        "Stack size (bytes)"     5 1 "${CONFIG_VALUES[HAL_STACK_SIZE]}"   5 25 8 8 \
+        2>&1 >/dev/tty) || return
+
+    local -a vals
+    vals=()
+    while IFS= read -r line; do
+        vals+=("$line")
+    done <<< "$result"
+
+    [[ ${#vals[@]} -ge 5 ]] || return
+
+    [[ "${vals[0]}" =~ ^[0-9]+$ ]] && CONFIG_VALUES[HAL_FOSC]="${vals[0]}"
+    [[ "${vals[1]}" =~ ^[0-9]+$ ]] && CONFIG_VALUES[HAL_TICK_HZ]="${vals[1]}"
+    [[ "${vals[2]}" =~ ^[0-9]+$ ]] && CONFIG_VALUES[HAL_MAX_TASKS]="${vals[2]}"
+    [[ "${vals[3]}" =~ ^[0-9]+$ ]] && CONFIG_VALUES[HAL_MEM_POOL_SIZE]="${vals[3]}"
+    [[ "${vals[4]}" =~ ^[0-9]+$ ]] && CONFIG_VALUES[HAL_STACK_SIZE]="${vals[4]}"
+}
+
+# Kernel Config submenu
+menu_kernel() {
+    local result
+    result=$(dialog --backtitle "$BACKTITLE" \
+        --title "Kernel Config" \
+        --form "" 12 60 3 \
+        "Tick frequency (Hz)"    1 1 "${CONFIG_VALUES[HAL_TICK_HZ]}"   1 25 8 8 \
+        "Max tasks"              2 1 "${CONFIG_VALUES[HAL_MAX_TASKS]}" 2 25 5 5 \
+        "Time-slice (ticks)"     3 1 "${CONFIG_VALUES[HAL_TIME_SLICE]}" 3 25 5 5 \
+        2>&1 >/dev/tty) || return
+
+    local -a vals
+    vals=()
+    while IFS= read -r line; do
+        vals+=("$line")
+    done <<< "$result"
+
+    [[ ${#vals[@]} -ge 3 ]] || return
+
+    [[ "${vals[0]}" =~ ^[0-9]+$ ]] && CONFIG_VALUES[HAL_TICK_HZ]="${vals[0]}"
+    [[ "${vals[1]}" =~ ^[0-9]+$ ]] && CONFIG_VALUES[HAL_MAX_TASKS]="${vals[1]}"
+    [[ "${vals[2]}" =~ ^[0-9]+$ ]] && CONFIG_VALUES[HAL_TIME_SLICE]="${vals[2]}"
+}
+
+# RT-Thread Components submenu (checklist style)
+menu_components() {
+    local result
+    while true; do
+        # Build checklist items: tag item status
+        local q_stat="[off]" e_stat="[off]" s_stat="[off]" m_stat="[off]" t_stat="[off]" c_stat="[off]"
+        [[ "${CONFIG_VALUES[HAL_USE_QUEUE]}" == "1" ]] && q_stat="[on]"
+        [[ "${CONFIG_VALUES[HAL_USE_EVENT]}" == "1" ]] && e_stat="[on]"
+        [[ "${CONFIG_VALUES[HAL_USE_SEMAPHORE]}" == "1" ]] && s_stat="[on]"
+        [[ "${CONFIG_VALUES[HAL_USE_MUTEX]}" == "1" ]] && m_stat="[on]"
+        [[ "${CONFIG_VALUES[HAL_USE_SOFTWARE_TIMER]}" == "1" ]] && t_stat="[on]"
+        [[ "${CONFIG_VALUES[HAL_USE_STACK_CANARY]}" == "1" ]] && c_stat="[on]"
+
         result=$(dialog --backtitle "$BACKTITLE" \
-            --title "Custom Configuration - $platform" \
-            --form "Edit values (0=OFF, 1=ON for features):" \
-            "$height" 60 "$form_height" \
-            "${form_args[@]}" \
+            --title "RT-Thread Components" \
+            --checklist "" 16 60 8 \
+            "HAL_USE_QUEUE"          "Message queue (FIFO)"          "$q_stat" \
+            "HAL_USE_EVENT"          "Event flags group"             "$e_stat" \
+            "HAL_USE_SEMAPHORE"      "Counting semaphore"            "$s_stat" \
+            "HAL_USE_MUTEX"          "Mutex (priority inheritance)"  "$m_stat" \
+            "HAL_USE_SOFTWARE_TIMER" "Software timer"                "$t_stat" \
+            "HAL_USE_STACK_CANARY"   "Stack overflow detection"      "$c_stat" \
             2>&1 >/dev/tty) || return
 
-        # Parse result - dialog returns newline-separated values
-        local -a values
-        IFS=$'\n' read -r -d '' -a values <<< "$result" || true
+        # Parse result: space-separated tags that are selected
+        # Reset all to 0 first
+        CONFIG_VALUES[HAL_USE_QUEUE]=0
+        CONFIG_VALUES[HAL_USE_EVENT]=0
+        CONFIG_VALUES[HAL_USE_SEMAPHORE]=0
+        CONFIG_VALUES[HAL_USE_MUTEX]=0
+        CONFIG_VALUES[HAL_USE_SOFTWARE_TIMER]=0
+        CONFIG_VALUES[HAL_USE_STACK_CANARY]=0
 
-        # Validate and update
-        local valid=true
-        local idx=0
-        for key in "${CONFIG_KEYS[@]}"; do
-            local new_val="${values[$idx]:-}"
-            if [[ -z "$new_val" ]]; then
-                new_val="${CONFIG_VALUES[$key]}"
-            fi
-            if [[ "$key" == HAL_USE_* ]]; then
-                if [[ "$new_val" != "0" && "$new_val" != "1" ]]; then
-                    dialog --backtitle "$BACKTITLE" \
-                        --title "Validation Error" \
-                        --msgbox "$key must be 0 or 1, got: $new_val" \
-                        8 50 2>/dev/tty
-                    valid=false
-                    break
-                fi
-            fi
-            CONFIG_VALUES["$key"]="$new_val"
-            ((idx++))
+        # Set selected to 1
+        for tag in $result; do
+            tag=$(echo "$tag" | tr -d '"')
+            case "$tag" in
+                HAL_USE_QUEUE)          CONFIG_VALUES[HAL_USE_QUEUE]=1 ;;
+                HAL_USE_EVENT)          CONFIG_VALUES[HAL_USE_EVENT]=1 ;;
+                HAL_USE_SEMAPHORE)      CONFIG_VALUES[HAL_USE_SEMAPHORE]=1 ;;
+                HAL_USE_MUTEX)          CONFIG_VALUES[HAL_USE_MUTEX]=1 ;;
+                HAL_USE_SOFTWARE_TIMER) CONFIG_VALUES[HAL_USE_SOFTWARE_TIMER]=1 ;;
+                HAL_USE_STACK_CANARY)   CONFIG_VALUES[HAL_USE_STACK_CANARY]=1 ;;
+            esac
         done
 
-        if $valid; then
-            # Confirm apply
-            local confirm
-            confirm=$(dialog --backtitle "$BACKTITLE" \
-                --title "Apply Configuration?" \
-                --yesno "Apply custom configuration for $platform?\n\nThis will overwrite $HAL_CONFIG" \
-                10 55 2>&1 >/dev/tty) || continue
-
-            apply_config "custom ($platform)"
-
-            local summary
-            summary=$(build_summary_text "Custom ($platform)")
-
-            dialog --backtitle "$BACKTITLE" \
-                --title "Configuration Applied" \
-                --msgbox "$summary" \
-                25 60 2>/dev/tty
-            return
-        fi
+        # Check if user wants help (dialog --checklist doesn't have built-in help button easily)
+        # For now, just loop back for more edits
+        return
     done
 }
 
-tui_load_file() {
-    # Build list of available config files
-    local menu_items=()
-    for conf in "$CONFIGS_DIR"/*.conf; do
-        if [[ -f "$conf" ]]; then
-            local name
-            name=$(basename "$conf")
-            local desc
-            desc=$(head -1 "$conf" | sed 's/^# //')
-            menu_items+=("$name" "$desc")
+# Power Management submenu
+menu_power() {
+    local result
+    while true; do
+        local idle_stat="[off]" wdt_stat="[off]"
+        [[ "${CONFIG_VALUES[HAL_USE_IDLE_SLEEP]}" == "1" ]] && idle_stat="[on]"
+        [[ "${CONFIG_VALUES[HAL_USE_WDT]}" == "1" ]] && wdt_stat="[on]"
+
+        result=$(dialog --backtitle "$BACKTITLE" \
+            --title "Power Management" \
+            --checklist "" 12 60 4 \
+            "HAL_USE_IDLE_SLEEP" "Idle task low-power mode" "$idle_stat" \
+            "HAL_USE_WDT"        "Watchdog timer support"   "$wdt_stat" \
+            2>&1 >/dev/tty) || return
+
+        CONFIG_VALUES[HAL_USE_IDLE_SLEEP]=0
+        CONFIG_VALUES[HAL_USE_WDT]=0
+
+        for tag in $result; do
+            tag=$(echo "$tag" | tr -d '"')
+            case "$tag" in
+                HAL_USE_IDLE_SLEEP) CONFIG_VALUES[HAL_USE_IDLE_SLEEP]=1 ;;
+                HAL_USE_WDT)        CONFIG_VALUES[HAL_USE_WDT]=1 ;;
+            esac
+        done
+
+        return
+    done
+}
+
+# Save configuration
+do_save() {
+    local source
+    source=$(dialog --backtitle "$BACKTITLE" \
+        --title "Save Configuration" \
+        --inputbox "Source description:" 8 50 "menuconfig" \
+        2>&1 >/dev/tty) || return
+
+    apply_config "$source"
+
+    # Show summary
+    local summary="Configuration saved!\n\n"
+    summary+="Source: $source\n"
+    summary+="Output: $HAL_CONFIG\n\n"
+    summary+="HAL_FOSC       = ${CONFIG_VALUES[HAL_FOSC]}\n"
+    summary+="HAL_TICK_HZ    = ${CONFIG_VALUES[HAL_TICK_HZ]}\n"
+    summary+="HAL_MAX_TASKS  = ${CONFIG_VALUES[HAL_MAX_TASKS]}\n"
+    summary+="HAL_MEM_POOL   = ${CONFIG_VALUES[HAL_MEM_POOL_SIZE]}\n"
+    summary+="HAL_STACK_SIZE = ${CONFIG_VALUES[HAL_STACK_SIZE]}\n"
+    summary+="HAL_TIME_SLICE = ${CONFIG_VALUES[HAL_TIME_SLICE]}\n\n"
+
+    local features=""
+    for key in HAL_USE_QUEUE HAL_USE_EVENT HAL_USE_SEMAPHORE HAL_USE_MUTEX \
+               HAL_USE_SOFTWARE_TIMER HAL_USE_IDLE_SLEEP HAL_USE_WDT HAL_USE_STACK_CANARY; do
+        local name="${key#HAL_USE_}"
+        if [[ "${CONFIG_VALUES[$key]}" == "1" ]]; then
+            features+="  [*] $name\n"
+        else
+            features+="  [ ] $name\n"
         fi
     done
+    summary+="Features:\n$features"
 
-    if [[ ${#menu_items[@]} -eq 0 ]]; then
-        dialog --backtitle "$BACKTITLE" \
-            --title "Error" \
-            --msgbox "No config files found in $CONFIGS_DIR" \
-        8 55 2>/dev/tty
-        return
-    fi
+    dialog --backtitle "$BACKTITLE" \
+        --title "Save Complete" \
+        --msgbox "$summary" \
+        22 55 2>/dev/tty
+}
+
+# Load preset
+do_load_preset() {
+    local menu_items=()
+    for conf in "$CONFIGS_DIR"/*.conf; do
+        [[ -f "$conf" ]] || continue
+        local name desc
+        name=$(basename "$conf" .conf)
+        desc=$(head -1 "$conf" | sed 's/^# //')
+        menu_items+=("$name" "$desc")
+    done
 
     local choice
     choice=$(dialog --backtitle "$BACKTITLE" \
-        --title "Load Configuration File" \
-        --menu "Select a config file:" \
+        --title "Load Preset" \
+        --menu "Select a configuration preset:" \
         18 60 10 \
         "${menu_items[@]}" \
         2>&1 >/dev/tty) || return
 
-    if [[ -n "$choice" && -f "$choice" ]]; then
-        parse_config "$choice"
-        apply_config "file: $(basename "$choice")"
-
-        local summary
-        summary=$(build_summary_text "File: $(basename "$choice")")
+    if [[ -n "$choice" && -f "$CONFIGS_DIR/${choice}.conf" ]]; then
+        parse_config "$CONFIGS_DIR/${choice}.conf"
+        apply_config "preset: $choice"
 
         dialog --backtitle "$BACKTITLE" \
-            --title "Configuration Loaded" \
-            --msgbox "$summary" \
-            25 60 2>/dev/tty
+            --title "Loaded" \
+            --msgbox "Preset '$choice' loaded successfully." \
+            8 50 2>/dev/tty
     fi
 }
 
-tui_main_loop() {
+# Main menuconfig loop
+menuconfig_main() {
     while true; do
-        if ! tui_main_menu; then
-            break
-        fi
+        local choice
+        choice=$(dialog --backtitle "$BACKTITLE" \
+            --cancel-label "Exit" \
+            --ok-label "Select" \
+            --title "MiniRTOS Configuration" \
+            --menu "" 18 65 10 \
+            "Hardware Settings"    "--->  Clock, memory, platform" \
+            "Kernel Config"        "--->  Task, tick, scheduling" \
+            "RT-Thread Components" "--->  Queue, Event, Sem, Mutex" \
+            "Power Management"     "--->  Idle sleep, watchdog" \
+            "" "---" \
+            "Load Preset"          "Load from preset config" \
+            "Save"                 "Save to hal_config.h" \
+            2>&1 >/dev/tty) || break
+
+        case "$choice" in
+            "Hardware Settings")    menu_hardware ;;
+            "Kernel Config")        menu_kernel ;;
+            "RT-Thread Components") menu_components ;;
+            "Power Management")     menu_power ;;
+            "Load Preset")          do_load_preset ;;
+            "Save")                 do_save ;;
+            "") continue ;;
+        esac
     done
     dialog --backtitle "$BACKTITLE" --clear 2>/dev/tty
 }
@@ -611,18 +641,17 @@ cmd_diff() {
 # Main Entry Point
 # ============================================================
 
-# Check if running in interactive terminal for TUI
 if [[ -t 0 && -z "${1:-}" && -x "$(command -v dialog 2>/dev/null)" ]]; then
-    tui_main_loop
+    menuconfig_main
     exit 0
 fi
 
 case "${1:-help}" in
-    menu|tui)
+    menu|menuconfig)
         if [[ -x "$(command -v dialog 2>/dev/null)" ]]; then
-            tui_main_loop
+            menuconfig_main
         else
-            echo -e "${RED}Error: 'dialog' is required for TUI mode but not installed.${NC}"
+            echo -e "${RED}Error: 'dialog' is required for TUI mode.${NC}"
             echo "Install with: sudo apt install dialog"
             exit 1
         fi
@@ -652,16 +681,16 @@ case "${1:-help}" in
         ;;
     help|--help|-h)
         echo "Usage:"
-        echo "  $0                               - TUI menu (default, requires dialog)"
-        echo "  $0 list                          - List available presets"
-        echo "  $0 apply <preset>                - Apply a preset config"
-        echo "  $0 apply -f <config_file>        - Apply custom config file"
-        echo "  $0 show                          - Show current configuration"
-        echo "  $0 show <preset|file>            - Show specific config"
-        echo "  $0 diff <preset1> <preset2>      - Compare two presets"
+        echo "  $0                               # RT-Thread style menuconfig"
+        echo "  $0 list                          # List available presets"
+        echo "  $0 apply <preset>                # Apply a preset config"
+        echo "  $0 apply -f <config_file>        # Apply custom config file"
+        echo "  $0 show                          # Show current configuration"
+        echo "  $0 show <preset|file>            # Show specific config"
+        echo "  $0 diff <preset1> <preset2>      # Compare two presets"
         echo ""
         echo "Examples:"
-        echo "  $0                               # Open TUI menu"
+        echo "  $0                               # Open menuconfig"
         echo "  $0 apply 8051_minimal            # Apply 8051 minimal config"
         echo "  $0 apply stm32_full              # Apply STM32 full config"
         echo "  $0 apply -f my_config.conf       # Use custom config"
