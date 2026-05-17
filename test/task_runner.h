@@ -70,6 +70,7 @@ int task_runner_is_running(void);
  * @brief Task yield implementation for host testing
  * 
  * Saves current execution point and returns to scheduler.
+ * This is called internally when task_yield() is invoked.
  */
 void task_runner_yield(void);
 
@@ -77,9 +78,24 @@ void task_runner_yield(void);
  * @brief Task delay implementation for host testing
  * 
  * Sets delay ticks and yields to scheduler.
+ * This is called internally when task_delay() is invoked.
  * 
  * @param ticks Number of ticks to delay
  */
 void task_runner_delay(uint32_t ticks);
+
+/**
+ * @brief Get the task runner's execution context array
+ * 
+ * Used by the scheduler to access task contexts.
+ */
+task_exec_ctx_t *task_runner_get_contexts(void);
+
+/**
+ * @brief Get the scheduler jump buffer
+ * 
+ * Used by yield/delay to return to the scheduler.
+ */
+jmp_buf *task_runner_get_scheduler_env(void);
 
 #endif /* TASK_RUNNER_H */

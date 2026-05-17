@@ -34,6 +34,20 @@ static int sim_running = 0;
 static int stop_requested = 0;
 
 /**
+ * @brief Get the task runner's execution context array
+ */
+task_exec_ctx_t *task_runner_get_contexts(void) {
+    return task_exec_ctx;
+}
+
+/**
+ * @brief Get the scheduler jump buffer
+ */
+jmp_buf *task_runner_get_scheduler_env(void) {
+    return &scheduler_env;
+}
+
+/**
  * @brief Initialize the task runner
  */
 void task_runner_init(void) {
@@ -80,9 +94,8 @@ void task_runner_yield(void) {
         task_table[tid].state = TASK_READY;
     }
     
-    /* Save current execution point */
+    /* Save current execution point and jump to scheduler */
     if (setjmp(task_exec_ctx[tid].env) == 0) {
-        /* First call: we just saved, now jump to scheduler */
         task_exec_ctx[tid].running = 0;
         longjmp(scheduler_env, 1);
     }
@@ -146,48 +159,38 @@ static void sim_process_tick(void) {
 }
 
 /**
- * @brief Find next task to run using scheduler logic
+ * @brief Find next task to run
  * 
  * @return Task ID to run, or HAL_TASK_ID_INVALID if none
  */
 static hal_task_id_t sim_find_next_task(void) {
-    hal_task_id_t next_task = current_task;
     hal_u8 i;
-    hal_priority_t best_priority = task_table[current_task].priority;
-    hal_u8 found = 0;
+    hal_priority_t best_priority = 0xFF;
+    hal_task_id_t best_task = HAL_TASK_ID_INVALID;
     
-    /* Search for higher priority or same priority with expired time slice */
     for (i = 0; i < num_tasks; i++) {
-        hal_task_id_t candidate = (current_task + 1 + i) % num_tasks;
-        if (task_table[candidate].state == TASK_READY) {
-            hal_u8 should_switch = 0;
-            
-            if (task_table[candidate].priority < best_priority) {
-                should_switch = 1;
-            } else if (task_table[candidate].priority == best_priority && 
-                       task_table[current_task].time_slice == 0) {
-                should_switch = 1;
-            }
-            
-            if (should_switch) {
-                best_priority = task_table[candidate].priority;
-                next_task = candidate;
-                found = 1;
-                break;
+        if (task_table[i].state == TASK_READY) {
+            if (task_table[i].priority < best_priority) {
+                best_priority = task_table[i].priority;
+                best_task = i;
             }
         }
     }
     
-    if (found && next_task != current_task) {
-        if (task_table[current_task].state == TASK_RUNNING) {
-            task_table[current_task].state = TASK_READY;
+    return best_task;
+}
+
+/**
+ * @brief Check if there are any runnable tasks
+ */
+static int has_runnable_tasks(void) {
+    hal_u8 i;
+    for (i = 0; i < num_tasks; i++) {
+        if (task_table[i].state == TASK_READY || task_table[i].state == TASK_RUNNING) {
+            return 1;
         }
-        task_table[next_task].state = TASK_RUNNING;
-        task_table[next_task].time_slice = HAL_TIME_SLICE;
-        return next_task;
     }
-    
-    return HAL_TASK_ID_INVALID;
+    return 0;
 }
 
 /**
@@ -200,14 +203,7 @@ void task_runner_run(uint32_t max_ticks) {
     stop_requested = 0;
     
     /* Find first task to run */
-    hal_task_id_t first_task = HAL_TASK_ID_INVALID;
-    hal_u8 i;
-    for (i = 0; i < num_tasks; i++) {
-        if (task_table[i].state == TASK_READY) {
-            first_task = i;
-            break;
-        }
-    }
+    hal_task_id_t first_task = sim_find_next_task();
     
     if (first_task == HAL_TASK_ID_INVALID) {
         sim_running = 0;
@@ -221,17 +217,7 @@ void task_runner_run(uint32_t max_ticks) {
     
     /* Main simulation loop */
     while (tick_count < max_ticks && !stop_requested) {
-        /* Check if current task is still runnable */
-        if (task_table[current_task].state != TASK_RUNNING) {
-            /* Find next task */
-            hal_task_id_t next = sim_find_next_task();
-            if (next == HAL_TASK_ID_INVALID) {
-                break;  /* No more runnable tasks */
-            }
-            current_task = next;
-        }
-        
-        /* Save scheduler context - THIS MUST BE INSIDE THE LOOP */
+        /* Save scheduler context */
         int jmp_result = setjmp(scheduler_env);
         
         if (jmp_result == 0) {
@@ -259,10 +245,26 @@ void task_runner_run(uint32_t max_ticks) {
             }
         }
         
-        /* Process tick */
+        /* Process tick FIRST (this may wake up delayed tasks) */
         sim_process_tick();
         tick_count++;
         sim_tick = tick_count;
+        
+        /* If current task is no longer running, find next */
+        if (task_table[current_task].state != TASK_RUNNING) {
+            hal_task_id_t next = sim_find_next_task();
+            if (next == HAL_TASK_ID_INVALID) {
+                /* No ready tasks, check if any are waiting */
+                if (!has_runnable_tasks()) {
+                    break;  /* No more runnable tasks */
+                }
+                /* Tasks are waiting, continue to next tick */
+                continue;
+            }
+            current_task = next;
+            task_table[next].state = TASK_RUNNING;
+            task_table[next].time_slice = HAL_TIME_SLICE;
+        }
     }
     
     sim_running = 0;
