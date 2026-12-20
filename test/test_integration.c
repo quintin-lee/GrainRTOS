@@ -834,6 +834,120 @@ void test_mutex_timeout_and_wait_cleanup(void) {
     TEST_ASSERT(task_table[id_low].priority == HAL_PRIORITY_LOW,
                 "Resume drops stale PI boost");
 }
+
+/* --- Test 15c: Chained PI rollback must propagate past the direct owner --- */
+void test_mutex_pi_chain_rollback(void) {
+    TEST_CASE("Test 15c: Mutex Chained PI Rollback on Timeout/Cancel");
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+    reset_state();
+
+    mutex_t HAL_XDATA m1;
+    mutex_t HAL_XDATA m2;
+    mutex_init(&m1);
+    mutex_init(&m2);
+
+    hal_task_id_t id_low  = task_create(dummy_task_a, HAL_PRIORITY_LOW, 32);
+    hal_task_id_t id_mid  = task_create(dummy_task_b, HAL_PRIORITY_NORMAL, 32);
+    hal_task_id_t id_high = task_create(dummy_task_c, HAL_PRIORITY_HIGH, 32);
+
+    /* Setup chain: Low owns m1, Mid owns m2 and waits on m1 */
+    current_task = id_low;
+    task_table[id_low].state = TASK_RUNNING;
+    TEST_ASSERT(mutex_take(&m1) == 1, "Low owns m1");
+
+    current_task = id_mid;
+    task_table[id_mid].state = TASK_RUNNING;
+    TEST_ASSERT(mutex_take(&m2) == 1, "Mid owns m2");
+    TEST_ASSERT(mutex_take(&m1) == 0, "Mid blocked on m1");
+    task_table[id_mid].state = TASK_WAITING;
+    task_table[id_mid].wait_mtx = &m1;
+    m1.wait_count = 1;
+    TEST_ASSERT(m1.wait_prio == HAL_PRIORITY_NORMAL, "m1 tracks Mid wait priority");
+    TEST_ASSERT(task_table[id_low].priority == HAL_PRIORITY_NORMAL,
+                "Mid waiting on m1 boosts Low to NORMAL");
+
+    /* 1. High's immediate timeout must roll back m1 and Low, not just m2/Mid */
+    current_task = id_high;
+    task_table[id_high].state = TASK_RUNNING;
+    TEST_ASSERT(mutex_take_timeout(&m2, 0) == HAL_TIMEOUT,
+                "High timed out immediately on m2");
+    TEST_ASSERT(m2.wait_prio == 0xFF, "Timed-out waiter clears m2 wait_prio");
+    TEST_ASSERT(task_table[id_mid].priority == HAL_PRIORITY_NORMAL,
+                "Timed-out waiter restores Mid priority");
+    TEST_ASSERT(m1.wait_prio == HAL_PRIORITY_NORMAL,
+                "Timed-out waiter propagates rollback to m1 wait_prio");
+    TEST_ASSERT(task_table[id_low].priority == HAL_PRIORITY_NORMAL,
+                "Timed-out waiter propagates rollback to Low priority");
+
+    /* 2. Cancelling a registered chain waiter must also roll back the full chain */
+    current_task = id_high;
+    task_table[id_high].state = TASK_RUNNING;
+    TEST_ASSERT(mutex_take(&m2) == 0, "High nonblocking wait on m2");
+    task_table[id_high].state = TASK_WAITING;
+    task_table[id_high].wait_mtx = &m2;
+    m2.wait_count = 1;
+    TEST_ASSERT(task_table[id_mid].priority == HAL_PRIORITY_HIGH,
+                "Registered chain waiter boosts Mid");
+    TEST_ASSERT(m1.wait_prio == HAL_PRIORITY_HIGH,
+                "Registered chain waiter boosts m1 wait_prio");
+    TEST_ASSERT(task_table[id_low].priority == HAL_PRIORITY_HIGH,
+                "Registered chain waiter boosts Low");
+
+    mutex_cancel_wait_for_task(id_high);
+    TEST_ASSERT(task_table[id_high].wait_mtx == HAL_NULL,
+                "Cancel clears High wait_mtx");
+    TEST_ASSERT(m2.wait_count == 0, "Cancel decrements m2 wait_count");
+    TEST_ASSERT(m2.wait_prio == 0xFF, "Cancel clears m2 wait_prio");
+    TEST_ASSERT(task_table[id_mid].priority == HAL_PRIORITY_NORMAL,
+                "Cancel restores Mid priority");
+    TEST_ASSERT(m1.wait_prio == HAL_PRIORITY_NORMAL,
+                "Cancel propagates rollback to m1 wait_prio");
+    TEST_ASSERT(task_table[id_low].priority == HAL_PRIORITY_NORMAL,
+                "Cancel propagates rollback to Low priority");
+
+    /* 3. Removing the remaining Mid waiter restores Low to base priority */
+    mutex_cancel_wait_for_task(id_mid);
+    TEST_ASSERT(task_table[id_mid].wait_mtx == HAL_NULL,
+                "Mid cancel clears wait_mtx");
+    TEST_ASSERT(m1.wait_count == 0, "Mid cancel decrements m1 wait_count");
+    TEST_ASSERT(m1.wait_prio == 0xFF, "m1 has no waiters");
+    TEST_ASSERT(task_table[id_low].priority == HAL_PRIORITY_LOW,
+                "Low returns to base priority");
+
+    /* 4. Lowering a waiter's base priority propagates rollback up the chain */
+    current_task = id_mid;
+    task_table[id_mid].state = TASK_RUNNING;
+    TEST_ASSERT(mutex_take(&m1) == 0, "Mid waits on m1 again");
+    task_table[id_mid].state = TASK_WAITING;
+    task_table[id_mid].wait_mtx = &m1;
+    m1.wait_count = 1;
+
+    current_task = id_high;
+    task_table[id_high].state = TASK_RUNNING;
+    TEST_ASSERT(mutex_take(&m2) == 0, "High waits on m2 again");
+    task_table[id_high].state = TASK_WAITING;
+    task_table[id_high].wait_mtx = &m2;
+    m2.wait_count = 1;
+    TEST_ASSERT(task_table[id_mid].priority == HAL_PRIORITY_HIGH &&
+                m1.wait_prio == HAL_PRIORITY_HIGH &&
+                task_table[id_low].priority == HAL_PRIORITY_HIGH,
+                "Re-established chain boosts Mid, m1 and Low to HIGH");
+
+    task_set_priority(id_high, HAL_PRIORITY_LOW);
+    TEST_ASSERT(m2.wait_prio == HAL_PRIORITY_LOW,
+                "Lowered waiter updates m2 wait_prio");
+    TEST_ASSERT(task_table[id_mid].priority == HAL_PRIORITY_NORMAL,
+                "Lowered waiter rolls Mid back to NORMAL");
+    TEST_ASSERT(m1.wait_prio == HAL_PRIORITY_NORMAL,
+                "Lowered waiter propagates rollback to m1 wait_prio");
+    TEST_ASSERT(task_table[id_low].priority == HAL_PRIORITY_NORMAL,
+                "Lowered waiter propagates rollback to Low");
+
+    mutex_cancel_wait_for_task(id_high);
+    mutex_cancel_wait_for_task(id_mid);
+}
 #endif
 
 #if HAL_USE_WAIT_QUEUE && HAL_USE_SEMAPHORE && HAL_USE_QUEUE && HAL_USE_MUTEX

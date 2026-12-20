@@ -79,29 +79,43 @@ static void mutex_boost_chain(hal_task_id_t owner, hal_priority_t prio) {
 }
 
 /**
- * @brief 根据当前仍在等待该锁的任务重新计算 wait_prio 与持有者有效优先级
+ * @brief 重新计算 wait_prio 并沿 owner -> wait_mtx 链向上传播优先级变化
  *
- * @note 必须在临界区内调用
+ * 先重新计算当前锁的 wait_prio 与直接持有者的有效优先级；若持有者自己
+ * 也在等待另一把锁，则继续重算上游锁及其持有者，确保等待超时/取消时
+ * 继承优先级也能沿整条链回退。
+ *
+ * @note 必须在临界区内调用；最多传播 MAX_TASKS 层防止成环死循环
  */
 static void mutex_recalc_wait_prio(mutex_t HAL_XDATA * mtx) {
+    hal_u8 depth = 0;
     hal_u8 i;
-    hal_priority_t best = 0xFF;
 
-    if (mtx == (mutex_t HAL_XDATA *)HAL_NULL) {
-        return;
-    }
+    while (mtx != (mutex_t HAL_XDATA *)HAL_NULL && depth < MAX_TASKS) {
+        hal_priority_t best = 0xFF;
+        hal_task_id_t owner;
 
-    for (i = 0; i < num_tasks; i++) {
-        if (task_table[i].state == TASK_WAITING && task_table[i].wait_mtx == mtx) {
-            if (task_table[i].priority < best) {
-                best = task_table[i].priority;
+        for (i = 0; i < num_tasks; i++) {
+            if (task_table[i].state == TASK_WAITING && task_table[i].wait_mtx == mtx) {
+                if (task_table[i].priority < best) {
+                    best = task_table[i].priority;
+                }
             }
         }
-    }
 
-    mtx->wait_prio = best;
-    if (mtx->locked && mtx->owner != HAL_TASK_ID_INVALID && (hal_u32)mtx->owner < (hal_u32)num_tasks) {
-        mutex_recalc_priority_for_task(mtx->owner);
+        mtx->wait_prio = best;
+        if (!mtx->locked) {
+            break;
+        }
+
+        owner = mtx->owner;
+        if (owner == HAL_TASK_ID_INVALID || (hal_u32)owner >= (hal_u32)num_tasks) {
+            break;
+        }
+
+        mutex_recalc_priority_for_task(owner);
+        mtx = task_table[owner].wait_mtx;
+        depth++;
     }
 }
 
