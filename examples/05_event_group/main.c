@@ -130,9 +130,24 @@ void SystemClock_Config(void) {
     RCC_OscInitStruct.HSEState = RCC_HSE_ON;
     RCC_OscInitStruct.PLL.PLLState = RCC_PLL_ON;
     RCC_OscInitStruct.PLL.PLLSource = RCC_PLLSOURCE_HSE;
-    RCC_OscInitStruct.PLL.PLLMUL = RCC_PLL_MUL9;
+#if defined(STM32F407xx)
+    RCC_OscInitStruct.PLL.PLLM = 8;
+    RCC_OscInitStruct.PLL.PLLN = 336;
+    RCC_OscInitStruct.PLL.PLLP = RCC_PLLP_DIV2;  // 168MHz
+    RCC_OscInitStruct.PLL.PLLQ = 7;
     HAL_RCC_OscConfig(&RCC_OscInitStruct);
-    
+
+    ClockInitStruct.ClockType = RCC_CLOCKTYPE_HCLK | RCC_CLOCKTYPE_SYSCLK |
+                                RCC_CLOCKTYPE_PCLK1 | RCC_CLOCKTYPE_PCLK2;
+    ClockInitStruct.SYSCLKSource = RCC_SYSCLKSOURCE_PLLCLK;
+    ClockInitStruct.AHBCLKDivider = RCC_SYSCLK_DIV1;
+    ClockInitStruct.APB1CLKDivider = RCC_HCLK_DIV4;
+    ClockInitStruct.APB2CLKDivider = RCC_HCLK_DIV2;
+    HAL_RCC_ClockConfig(&ClockInitStruct, FLASH_LATENCY_5);
+#else
+    RCC_OscInitStruct.PLL.PLLMUL = RCC_PLL_MUL9;  // 72MHz
+    HAL_RCC_OscConfig(&RCC_OscInitStruct);
+
     ClockInitStruct.ClockType = RCC_CLOCKTYPE_HCLK | RCC_CLOCKTYPE_SYSCLK |
                                 RCC_CLOCKTYPE_PCLK1 | RCC_CLOCKTYPE_PCLK2;
     ClockInitStruct.SYSCLKSource = RCC_SYSCLKSOURCE_PLLCLK;
@@ -140,5 +155,6 @@ void SystemClock_Config(void) {
     ClockInitStruct.APB1CLKDivider = RCC_HCLK_DIV2;
     ClockInitStruct.APB2CLKDivider = RCC_HCLK_DIV1;
     HAL_RCC_ClockConfig(&ClockInitStruct, FLASH_LATENCY_2);
+#endif
 }
 #endif

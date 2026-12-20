@@ -257,6 +257,24 @@ generate_header() {
 #define HAL_USE_STACK_CANARY  ${CONFIG_VALUES[HAL_USE_STACK_CANARY]}
 #endif
 
+/** @brief Event-driven IPC wait queues (default: 0 on 8051 to save Flash/XRAM, 1 elsewhere) */
+#ifndef HAL_USE_WAIT_QUEUE
+#if defined(__SDCC) || defined(SDCC) || defined(__KEIL__) || defined(__C51__) || defined(__IAR__)
+#define HAL_USE_WAIT_QUEUE  0
+#else
+#define HAL_USE_WAIT_QUEUE  1
+#endif
+#endif
+
+/** @brief Static stack task creation API (default: 0 on 8051 to save Flash/XRAM, 1 elsewhere) */
+#ifndef HAL_USE_STATIC_TASK
+#if defined(__SDCC) || defined(SDCC) || defined(__KEIL__) || defined(__C51__) || defined(__IAR__)
+#define HAL_USE_STATIC_TASK  0
+#else
+#define HAL_USE_STATIC_TASK  1
+#endif
+#endif
+
 /** @} */
 
 /**
