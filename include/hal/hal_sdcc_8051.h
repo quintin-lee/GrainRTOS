@@ -120,12 +120,45 @@ extern void hal_exit_critical_8051(void);
 /** @} */
 
 /**
- * @defgroup hal_sdcc_wdt 看门狗宏
+ * @defgroup hal_sdcc_wdt 看门狗宏 (STC89C52RC 内部硬件 WDT)
  * @{
  */
 
-/** @brief 喂看门狗（STC89C52 无硬件看门狗，为空操作） */
-#define HAL_WDT_FEED()  ((void)0)
+/** @brief STC89C52RC 硬件看门狗控制寄存器 (AT89C52 无此寄存器) */
+__sfr __at (0xE1) HAL_STC89_WDT_CONTR;
+
+#define HAL_WDT_FLAG_BIT    0x80U  ///< WDT_FLAG: 看门狗溢出复位标志
+#define HAL_WDT_EN_BIT      0x20U  ///< EN_WDT:   使能看门狗
+#define HAL_WDT_CLR_BIT     0x10U  ///< CLR_WDT:  喂狗清零（硬件自动清此位）
+#define HAL_WDT_IDLE_BIT    0x08U  ///< IDLE_WDT: 空闲模式下继续计数
+
+/** @brief 预分频系数 PS2..PS0 (5 => 64*32768*12/11.0592MHz ≈ 2.27s @ 12T) */
+#ifndef HAL_WDT_PRESCALER
+#define HAL_WDT_PRESCALER   5U
+#endif
+
+/** @brief 空闲模式是否继续计数 (0=暂停计数, 1=继续计数) */
+#ifndef HAL_WDT_IDLE_COUNT
+#define HAL_WDT_IDLE_COUNT  0
+#endif
+
+#define HAL_WDT_CONFIG_VAL \
+    ((unsigned char)(HAL_WDT_EN_BIT | HAL_WDT_CLR_BIT | \
+                     (HAL_WDT_IDLE_COUNT ? HAL_WDT_IDLE_BIT : 0x00U) | \
+                     ((unsigned char)(HAL_WDT_PRESCALER) & 0x07U)))
+
+#if HAL_USE_WDT
+/** @brief 初始化并启动 STC89C52RC 硬件看门狗 */
+#define HAL_WDT_INIT()      (HAL_STC89_WDT_CONTR = HAL_WDT_CONFIG_VAL)
+/** @brief 喂 STC89C52RC 硬件看门狗 */
+#define HAL_WDT_FEED()      (HAL_STC89_WDT_CONTR = HAL_WDT_CONFIG_VAL)
+/** @brief 判断上次复位是否由看门狗溢出触发 */
+#define HAL_WDT_WAS_RESET() ((HAL_STC89_WDT_CONTR & HAL_WDT_FLAG_BIT) != 0)
+#else
+#define HAL_WDT_INIT()      ((void)0)
+#define HAL_WDT_FEED()      ((void)0)
+#define HAL_WDT_WAS_RESET() (0)
+#endif
 
 /** @} */
 

@@ -133,8 +133,14 @@ extern volatile unsigned char hal_saved_irq;
  * @{
  */
 
+/** @brief 初始化看门狗（空操作） */
+#define HAL_WDT_INIT()  ((void)0)
+
 /** @brief 喂看门狗（空操作） */
 #define HAL_WDT_FEED()  ((void)0)
+
+/** @brief 是否由看门狗复位触发（返回 0） */
+#define HAL_WDT_WAS_RESET()  (0)
 
 /** @} */
 

@@ -231,8 +231,14 @@ static inline void hal_exit_critical_stm32(void) {
  * @{
  */
 
+/** @brief 初始化看门狗（IWDG，当前为空操作） */
+#define HAL_WDT_INIT()  ((void)0)
+
 /** @brief 喂看门狗（IWDG，当前为空操作） */
 #define HAL_WDT_FEED()  ((void)0)
+
+/** @brief 是否由看门狗复位触发（当前返回 0） */
+#define HAL_WDT_WAS_RESET()  (0)
 
 /** @} */
 

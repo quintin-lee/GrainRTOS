@@ -100,8 +100,14 @@ hal_tick_count_t hal_get_tick_count(void);
  * @{
  */
 
+/** @brief 初始化并启动看门狗 */
+#define hal_wdt_init() HAL_WDT_INIT()
+
 /** @brief 喂看门狗 */
 #define hal_wdt_feed() HAL_WDT_FEED()
+
+/** @brief 查询上次复位是否由看门狗触发 */
+#define hal_wdt_was_reset() HAL_WDT_WAS_RESET()
 
 /** @} */
 

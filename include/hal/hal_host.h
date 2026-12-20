@@ -79,8 +79,14 @@
 /** @brief 读取端口值（主机环境返回 0） */
 #define HAL_PORT_READ(port)      (0)
 
+/** @brief 初始化看门狗（主机环境为空操作） */
+#define HAL_WDT_INIT()           do {} while(0)
+
 /** @brief 喂看门狗（主机环境为空操作） */
 #define HAL_WDT_FEED()           do {} while(0)
+
+/** @brief 是否由看门狗复位触发（主机环境返回 0） */
+#define HAL_WDT_WAS_RESET()      (0)
 
 /** @brief 进入空闲模式（主机环境为空操作） */
 #define HAL_ENTER_IDLE()         do {} while(0)
