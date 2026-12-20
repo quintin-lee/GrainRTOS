@@ -152,6 +152,54 @@ void test_real_task_yield(void) {
     scheduler();
     TEST_ASSERT(current_task == id_b, "Scheduler switched to Task B");
     TEST_ASSERT(task_table[id_b].time_slice == HAL_TIME_SLICE, "Task B got fresh time slice");
+
+#if HAL_USE_TASK_CONTROL
+    /* task_yield() must voluntarily rotate to a same-priority READY task even
+     * when the current time slice has not expired. */
+    task_table[id_b].state = TASK_READY;
+    task_table[id_a].state = TASK_RUNNING;
+    current_task = id_a;
+#if HAL_TIME_SLICE > 0
+    task_table[id_a].time_slice = HAL_TIME_SLICE;
+#endif
+    task_yield();
+    TEST_ASSERT(current_task == id_b, "task_yield switches to same-priority READY task");
+    TEST_ASSERT(task_table[id_b].state == TASK_RUNNING, "Yielded-to task is RUNNING");
+    TEST_ASSERT(task_table[id_a].state == TASK_READY, "Yielding task stays READY");
+#endif
+}
+
+/* --- Test 3b: Priority range validation --- */
+void test_kernel_priority_validation(void) {
+    TEST_CASE("Test 3b: Priority Range Validation");
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+    reset_state();
+
+    hal_task_id_t bad = task_create(dummy_task_a, (hal_priority_t)(HAL_PRIORITY_IDLE + 1), 32);
+    TEST_ASSERT(bad == HAL_TASK_ID_INVALID, "Out-of-range priority rejected by task_create");
+    TEST_ASSERT(get_num_tasks() == 0, "Rejected task does not consume a slot");
+
+    hal_task_id_t hi = task_create(dummy_task_a, HAL_PRIORITY_HIGHEST, 32);
+    TEST_ASSERT(hi != HAL_TASK_ID_INVALID && task_table[hi].priority == HAL_PRIORITY_HIGHEST,
+                "Highest priority accepted");
+    hal_task_id_t lo = task_create(dummy_task_b, HAL_PRIORITY_IDLE, 32);
+    TEST_ASSERT(lo != HAL_TASK_ID_INVALID && task_table[lo].priority == HAL_PRIORITY_IDLE,
+                "Idle priority accepted");
+
+#if HAL_USE_TASK_CONTROL
+    hal_priority_t old = task_set_priority(hi, (hal_priority_t)(HAL_PRIORITY_IDLE + 1));
+    TEST_ASSERT(old == HAL_PRIORITY_HIGHEST, "Invalid priority set returns old priority");
+    TEST_ASSERT(task_table[hi].priority == HAL_PRIORITY_HIGHEST, "Invalid priority leaves task unchanged");
+#endif
+
+#if HAL_USE_STATIC_TASK
+    hal_u8 static_buf[32];
+    TEST_ASSERT(task_create_static(dummy_task_c, (hal_priority_t)(HAL_PRIORITY_IDLE + 1),
+                                   static_buf, sizeof(static_buf)) == HAL_TASK_ID_INVALID,
+                "Out-of-range priority rejected by task_create_static");
+#endif
 }
 
 /* --- Test 4: Priority preemption --- */

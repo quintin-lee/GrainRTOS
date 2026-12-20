@@ -201,11 +201,13 @@ void kernel_init(void);
  * 并将任务置于就绪态。新任务将在下一次调度时获得 CPU。
  * 
  * @param task_func   任务入口函数指针
- * @param priority    任务优先级（数值越小优先级越高）
+ * @param priority    任务优先级（[HAL_PRIORITY_HIGHEST, HAL_PRIORITY_IDLE]，数值越小优先级越高）
  * @param stack_size  任务栈大小（字节）
  * @return 成功返回任务 ID，失败返回 HAL_TASK_ID_INVALID
  * 
  * @par 失败原因:
+ * - 任务函数为空、优先级超出 [HAL_PRIORITY_HIGHEST, HAL_PRIORITY_IDLE]
+ * - 栈大小不足或平台上下文初始化失败
  * - 任务表已满（达到 MAX_TASKS）
  * - 内存分配失败（栈空间不足）
  * 
@@ -220,9 +222,9 @@ hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_si
  * @brief 使用静态栈缓冲区创建任务（零动态内存分配，避免堆碎片）
  *
  * @param task_func   任务入口函数指针
- * @param priority    任务优先级（数值越小优先级越高）
+ * @param priority    任务优先级（[HAL_PRIORITY_HIGHEST, HAL_PRIORITY_IDLE]，数值越小优先级越高）
  * @param stack_buf   调用方提供的静态栈缓冲区
- * @param stack_size  栈缓冲区大小（字节，>= 16）
+ * @param stack_size  栈缓冲区大小（字节，>= 平台最小栈帧大小）
  * @return 成功返回任务 ID，失败返回 HAL_TASK_ID_INVALID
  */
 hal_task_id_t task_create_static(task_func_t task_func, hal_priority_t priority,
@@ -289,7 +291,8 @@ void task_delay(hal_tick_t ticks);
  * 保存当前上下文并立即触发调度器选择下一个任务执行。
  * 用于任务希望主动放弃剩余时间片的场景。
  * 
- * @note 调用后会立即切换到其他任务，当前任务保持就绪态
+ * @note 调用后当前任务转入就绪态并立即请求调度；可切换到同优先级的其他就绪任务，
+ *       不受 HAL_TIME_SLICE 是否启用或当前时间片是否到期限制
  */
 void task_yield(void);
 
@@ -300,8 +303,8 @@ void task_yield(void);
  * 动态修改任务的优先级。优先级变化会影响调度器的决策。
  * 
  * @param task_id   目标任务 ID
- * @param priority  新优先级值
- * @return 任务原来的优先级
+ * @param priority  新优先级值（[HAL_PRIORITY_HIGHEST, HAL_PRIORITY_IDLE]）
+ * @return 任务原来的优先级；无效任务返回 HAL_PRIORITY_IDLE，无效优先级不修改任务
  */
 hal_priority_t task_set_priority(hal_task_id_t task_id, hal_priority_t priority);
 #endif

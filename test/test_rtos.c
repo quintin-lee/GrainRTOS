@@ -2920,6 +2920,7 @@ void test_mutex_give_unlocked_fails(void) {
 extern void test_real_task_execution(void);
 extern void test_real_task_delay_wakeup(void);
 extern void test_real_task_yield(void);
+extern void test_kernel_priority_validation(void);
 extern void test_real_priority_preemption(void);
 extern void test_real_round_robin(void);
 extern void test_event_group_block_wake(void);
@@ -3101,6 +3102,7 @@ int main(void) {
     test_real_task_execution();
     test_real_task_delay_wakeup();
     test_real_task_yield();
+    test_kernel_priority_validation();
     test_real_priority_preemption();
     test_real_round_robin();
     test_event_group_block_wake();

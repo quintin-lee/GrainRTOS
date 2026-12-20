@@ -216,7 +216,8 @@ hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_si
     hal_u8 i;
     hal_u8 HAL_XDATA * stack;
 
-    if (task_func == (task_func_t)HAL_NULL || stack_size < 16) {
+    if (task_func == (task_func_t)HAL_NULL || stack_size < 16 ||
+        priority > HAL_PRIORITY_IDLE) {
         return HAL_TASK_ID_INVALID;
     }
 
@@ -254,7 +255,7 @@ hal_task_id_t task_create_static(task_func_t task_func, hal_priority_t priority,
 
     if (task_func == (task_func_t)HAL_NULL ||
         stack_buf == (hal_u8 HAL_XDATA *)HAL_NULL ||
-        stack_size < 16) {
+        stack_size < 16 || priority > HAL_PRIORITY_IDLE) {
         return HAL_TASK_ID_INVALID;
     }
 
@@ -288,7 +289,8 @@ hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_si
     hal_u8 i;
     hal_u8 HAL_XDATA * stack;
 
-    if (task_func == (task_func_t)HAL_NULL || stack_size < 16) {
+    if (task_func == (task_func_t)HAL_NULL || stack_size < 16 ||
+        priority > HAL_PRIORITY_IDLE) {
         return HAL_TASK_ID_INVALID;
     }
 
@@ -549,6 +551,17 @@ void task_yield(void) {
     /* On 8051 hal_yield_ea is a single global, so yielding inside a critical
      * section is forbidden. Catch violations immediately when asserts are on. */
     HAL_ASSERT(hal_critical_depth == 0);
+
+    /* Voluntarily give up the CPU: keep the current task runnable so the
+     * scheduler can rotate to another READY task of equal priority even when
+     * time slicing is disabled or the current slice has not expired. */
+    ENTER_CRITICAL();
+    if (IS_VALID_TASK_ID(current_task) &&
+        task_table[current_task].state == TASK_RUNNING) {
+        task_table[current_task].state = TASK_READY;
+    }
+    EXIT_CRITICAL();
+
 #if defined(__SDCC) || defined(SDCC) || defined(__KEIL__) || defined(__C51__) || defined(__IAR__)
     hal_context_switch();   /* 8051: 保存/切换/恢复一体化（汇编入口） */
 #else
@@ -578,6 +591,10 @@ hal_priority_t task_set_priority(hal_task_id_t task_id, hal_priority_t priority)
         return HAL_PRIORITY_IDLE;
     }
     old_priority = task_table[task_id].priority;
+    if (priority > HAL_PRIORITY_IDLE) {
+        EXIT_CRITICAL();
+        return old_priority;
+    }
 #if HAL_USE_MUTEX
     task_table[task_id].base_priority = priority;
     mutex_recalc_priority_for_task(task_id);
