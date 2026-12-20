@@ -3,7 +3,7 @@
 [![PlatformIO](https://img.shields.io/badge/PlatformIO-STC89C52RC-blue)](https://platformio.org/)
 [![SDCC](https://img.shields.io/badge/Compiler-SDCC%204.1.0-green)](https://sdcc.sourceforge.net/)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
-[![Tests](https://img.shields.io/badge/Tests-667%2F667%20passing-brightgreen)](scripts/run_host_tests.sh)
+[![Tests](https://img.shields.io/badge/Tests-141%20cases%2F726%20asserts-brightgreen)](scripts/run_host_tests.sh)
 
 针对 8051 微控制器设计的轻量级**抢占式**实时操作系统，通过 HAL 层支持跨平台移植 (8051/STM32)。
 
@@ -21,9 +21,9 @@
 | 超时支持 | 队列/事件/信号量/互斥量均支持超时等待 |
 | 内存管理 | **首次适配动态分配器 (First-Fit，支持对齐、越界与双释放保护)** |
 | 栈保护 | **Canary 检测 (软件，通过 `HAL_USE_STACK_CANARY` 控制)** |
-| Flash 占用 | ~6.7KB (PlatformIO 6812/8192B；`check_sdcc_size.sh` 门禁 6446/8192B、XRAM 207/256B；STC89C52RC `8051_standard`) |
+| Flash 占用 | ~6.7KB (PlatformIO 6902/8192B；`check_sdcc_size.sh` 门禁 6513/8192B、XRAM 207/256B；STC89C52RC `8051_standard`) |
 | HAL 层 | 支持多平台 (8051 SDCC/Keil/IAR, STM32 Cortex-M, Host x86) |
-| 测试 | **Host-based 单元 + 集成测试 (x86/Linux，默认 137 用例 / 667 断言；daemon 模式 138 / 681，ASAN/UBSAN 通过)** |
+| 测试 | **Host-based 单元 + 集成测试 (x86/Linux，默认 141 用例 / 726 断言；daemon 模式 142 / 749，ASAN/UBSAN 通过)** |
 
 ## 快速开始
 
@@ -56,19 +56,19 @@ bash scripts/run_host_tests.sh
 bash scripts/run_host_tests.sh
 ```
 
-测试覆盖 116 个单元测试用例 + 22 个集成测试用例（`Test 19` daemon 模式为条件编译用例）：默认配置运行 137 个用例 / 667 个断言，启用 `HAL_USE_TIMER_DAEMON=1` 运行 138 个用例 / 681 个断言。支持 `HOST_SANITIZE=1` 与 `HOST_TEST_FLAGS` 裁剪组合验证。
+测试覆盖 119 个单元测试用例 + 23 个集成测试用例（`Test 19` daemon 模式为条件编译用例）：默认配置运行 141 个用例 / 726 个断言，启用 `HAL_USE_TIMER_DAEMON=1` 运行 142 个用例 / 749 个断言。支持 `HOST_SANITIZE=1` 与 `HOST_TEST_FLAGS` 裁剪组合验证；CI 还运行 `scripts/check_static_analysis.sh`（cppcheck + 严格 GCC 告警门禁）与 8051 汇编退出顺序检查。
 
 | 模块 | 覆盖内容 |
 |------|----------|
-| Memory | 分配/释放/碎片/耗尽/全分配全释放 |
+| Memory | 分配/释放/碎片/耗尽/全分配全释放/越界与 16 位地址边界保护 |
 | Kernel | 创建/删除/挂起/恢复/调度/优先级校验/边界 |
 | Timer | 节拍计数/延时唤醒/多任务延时 |
-| Mutex | 基础锁/双重获取/非持有者释放/优先级继承/多锁遍历与超时清理 |
+| Mutex | 基础锁/双重获取/非持有者释放/优先级继承/多锁遍历/链式 PI 回退/超时清理 |
 | Semaphore | 基础操作/耗尽/最大值限制 |
-| Event | 置位清除/WAIT ANY/WAIT ALL/阻塞唤醒 |
+| Event | 置位清除/WAIT ANY/WAIT ALL/阻塞唤醒/超时命中 flags/广播共享语义 |
 | Queue | 收发/FIFO/满条件/回绕/空接收 |
-| Software Timer | 创建/单次/周期/停止重启/删除/多定时器/池限制/daemon 延迟分发 |
-| **Integration** | **任务切换/事件驱动/多任务协作/PI 链式继承/等待队列/静态任务/回归护栏/HAL 栈校验** |
+| Software Timer | 创建/单次/周期/停止重启/删除/多定时器/池限制/daemon 延迟分发与积压 |
+| **Integration** | **任务切换/事件驱动/多任务协作/PI 链式继承与回退/等待队列/静态任务/回归护栏/HAL 栈校验** |
 
 ### 集成测试覆盖
 
@@ -206,8 +206,8 @@ void task1(void) {
 │   ├── verify_task_switch.sh
 │   └── run_host_tests.sh   # Host-based 测试
 ├── test/                   # 测试代码
-│   ├── test_rtos.c         # 单元测试用例 (116 cases)
-│   ├── test_integration.c  # 集成测试用例 (22 cases, Test19 条件编译)
+│   ├── test_rtos.c         # 单元测试用例 (119 cases)
+│   ├── test_integration.c  # 集成测试用例 (23 cases, Test19 条件编译)
 │   ├── test_runner.h/c     # 测试框架
 │   └── context_host.c      # Host 上下文与 tick 模拟实现
 ├── docs/                   # 文档

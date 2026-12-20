@@ -588,9 +588,9 @@ Host-based 测试在 x86/Linux 上运行，无需任何硬件或模拟器。通�
 ```
 ┌──────────────────────────────────────────┐
 │           test/test_rtos.c               │
-│  116 unit cases + 22 integration cases   │
-│  default: 137 cases / 667 asserts        │
-│  daemon:  138 cases / 681 asserts        │
+│  119 unit cases + 23 integration cases   │
+│  default: 141 cases / 726 asserts        │
+│  daemon:  142 cases / 749 asserts        │
 ├──────────────────────────────────────────┤
 │         test/test_runner.h/c             │
 │        (TEST_ASSERT, test_report)        │
@@ -624,12 +624,17 @@ Host-based 测试在 x86/Linux 上运行，无需任何硬件或模拟器。通�
 bash scripts/run_host_tests.sh
 ```
 
-输出示例:
+output示例:
 ```
-  Total:  667
-  Passed: 667
+  Total:  726
+  Passed: 726
   Failed: 0
 ```
+
+CI 在 Host 测试前还会执行 `scripts/check_static_analysis.sh`（cppcheck
+`warning/performance/portability` + 严格 GCC `-Wconversion/-Wsign-conversion/
+-Wcast-qual/-Wpedantic/-Werror` 编译检查生产源与 `hal_gpio` 宏/内联函数）以及
+`scripts/check_8051_context_order.sh`（8051 汇编退出顺序检查）。
 
 注意：Host 测试验证调度/状态机/IPC 逻辑与模拟栈帧，不替代真实 8051 指令/寄存器切换或真机验证。
 

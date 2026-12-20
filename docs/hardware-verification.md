@@ -4,9 +4,10 @@
 
 ## 1. 已完成验证（无需物理硬件）
 
-- **Host 单元/集成测试（ASAN/UBSAN）**：`scripts/run_host_tests.sh`（默认 137 用例/667 断言；`WAIT_QUEUE=0/STATIC_TASK=0/STACK_CANARY=0` 裁剪；`HAL_USE_TIMER_DAEMON=1` 138 用例/681 断言）。注意 Host `context_host.c` 仅模拟调度/栈帧，不等价于真实 8051 指令与寄存器切换。
+- **Host 单元/集成测试（ASAN/UBSAN）**：`scripts/run_host_tests.sh`（默认 141 用例/726 断言；`WAIT_QUEUE=0/STATIC_TASK=0/STACK_CANARY=0` 裁剪；`HAL_USE_TIMER_DAEMON=1` 142 用例/749 断言）。注意 Host `context_host.c` 仅模拟调度/栈帧，不等价于真实 8051 指令与寄存器切换。
+- **静态分析与严格编译告警门禁**：`scripts/check_static_analysis.sh`（cppcheck `warning/performance/portability` + GCC `-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Wcast-qual -Wstrict-prototypes -Wmissing-prototypes -Werror` 检查生产源、`context_host.c` 及 `hal_gpio.h` 宏/内联函数）；另由 `scripts/check_8051_context_order.sh` 校验 SDCC/Keil/IAR 的 EA 清/恢复顺序。
 - **Host 耐久压测**：`scripts/run_soak_test.sh`（50,000 ticks、32-bit tick 回绕、PI 继承/恢复、IPC 读写、软件定时器 daemon 精确触发、1000 次堆分配释放零泄漏；同时启用 `HAL_USE_ASSERT=1/HAL_USE_TASK_STATS=1` 并运行 ASAN/UBSAN）。
-- **SDCC 8051 编译与体积门禁**：`scripts/check_sdcc_size.sh`（STC89C52RC，`8051_standard`: `6446 / 8192 B` Flash、`207 / 256 B` XRAM；`8051_stc89_prod` 纯静态量产配置: `2751 / 3584 B` Flash、`184 / 224 B` XRAM，含 3×48B 静态栈、真实 `WDT_CONTR` 与 `Idle Sleep`）。若 PATH 中存在 `s51`（CI 安装 `sdcc-ucsim`），脚本会对 `8051_standard` 固件运行 uCsim 冒烟（加载固件、SP/Timer0/有效代码/端口输出 5 项，允许非致命警告）。
+- **SDCC 8051 编译与体积门禁**：`scripts/check_sdcc_size.sh`（STC89C52RC，`8051_standard`: `6513 / 8192 B` Flash、`207 / 256 B` XRAM；`8051_stc89_prod` 纯静态量产配置: `2739 / 3584 B` Flash、`184 / 224 B` XRAM，含 3×48B 静态栈、真实 `WDT_CONTR` 与 `Idle Sleep`）。若 PATH 中存在 `s51`（CI 安装 `sdcc-ucsim`），脚本会对 `8051_standard` 固件运行 uCsim 冒烟（加载固件、SP/Timer0/有效代码/端口输出 5 项，允许非致命警告）。
 - **ARM Cortex-M3 / M4F & 6 个示例编译门禁**：`scripts/check_stm32_build.sh`（`arm-none-eabi-gcc -Os -Wall -Wextra -Werror`，启用 `BASEPRI=1`、`NEWLIB_REENT=1`、`TIMER_DAEMON=1`、`ASSERT/TASK_STATS/HARDFAULT_HOOK=1`）。
 
 ### 未纳入仓库自动化的历史声明
