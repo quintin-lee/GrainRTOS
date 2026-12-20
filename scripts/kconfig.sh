@@ -39,7 +39,9 @@ CONFIG_KEYS=(
     HAL_FOSC HAL_TICK_HZ HAL_MAX_TASKS HAL_MEM_POOL_SIZE HAL_STACK_SIZE
     HAL_USE_QUEUE HAL_USE_EVENT HAL_USE_SEMAPHORE HAL_USE_MUTEX
     HAL_USE_SOFTWARE_TIMER HAL_USE_IDLE_SLEEP HAL_USE_WDT
-    HAL_USE_STACK_CANARY HAL_TIME_SLICE
+    HAL_USE_STACK_CANARY HAL_USE_WAIT_QUEUE HAL_USE_STATIC_TASK
+    HAL_USE_TIMER_DAEMON HAL_USE_ASSERT HAL_USE_TASK_STATS
+    HAL_USE_HARDFAULT_HOOK HAL_TIME_SLICE
 )
 
 # Default values
@@ -57,6 +59,12 @@ declare -A CONFIG_DEFAULTS=(
     ["HAL_USE_IDLE_SLEEP"]="0"
     ["HAL_USE_WDT"]="0"
     ["HAL_USE_STACK_CANARY"]="0"
+    ["HAL_USE_WAIT_QUEUE"]="0"
+    ["HAL_USE_STATIC_TASK"]="0"
+    ["HAL_USE_TIMER_DAEMON"]="0"
+    ["HAL_USE_ASSERT"]="0"
+    ["HAL_USE_TASK_STATS"]="0"
+    ["HAL_USE_HARDFAULT_HOOK"]="0"
     ["HAL_TIME_SLICE"]="5"
 )
 
@@ -75,6 +83,12 @@ declare -A PLATFORM_DEFAULTS_8051=(
     ["HAL_USE_IDLE_SLEEP"]="0"
     ["HAL_USE_WDT"]="0"
     ["HAL_USE_STACK_CANARY"]="0"
+    ["HAL_USE_WAIT_QUEUE"]="0"
+    ["HAL_USE_STATIC_TASK"]="0"
+    ["HAL_USE_TIMER_DAEMON"]="0"
+    ["HAL_USE_ASSERT"]="0"
+    ["HAL_USE_TASK_STATS"]="0"
+    ["HAL_USE_HARDFAULT_HOOK"]="0"
     ["HAL_TIME_SLICE"]="0"
 )
 
@@ -92,6 +106,12 @@ declare -A PLATFORM_DEFAULTS_STM32=(
     ["HAL_USE_IDLE_SLEEP"]="1"
     ["HAL_USE_WDT"]="0"
     ["HAL_USE_STACK_CANARY"]="0"
+    ["HAL_USE_WAIT_QUEUE"]="1"
+    ["HAL_USE_STATIC_TASK"]="1"
+    ["HAL_USE_TIMER_DAEMON"]="0"
+    ["HAL_USE_ASSERT"]="0"
+    ["HAL_USE_TASK_STATS"]="0"
+    ["HAL_USE_HARDFAULT_HOOK"]="0"
     ["HAL_TIME_SLICE"]="10"
 )
 
@@ -110,6 +130,12 @@ declare -A CONFIG_HELP=(
     ["HAL_USE_IDLE_SLEEP"]="Enable idle task to enter low-power mode\nwhen no tasks are ready.\n\nReduces power consumption during idle."
     ["HAL_USE_WDT"]="Enable watchdog timer support.\n\nCall hal_wdt_feed() periodically to\nprevent system reset."
     ["HAL_USE_STACK_CANARY"]="Enable stack overflow detection.\n\nFills task stack with 0xA5 pattern.\nUse mem_check_stack_canary() to verify.\n\nFlash cost: ~0.2KB"
+    ["HAL_USE_WAIT_QUEUE"]="Enable event-driven IPC wait queues.\n\nAvoids busy polling on STM32/Host.\nDefault 0 on 8051 to save Flash/XRAM."
+    ["HAL_USE_STATIC_TASK"]="Enable task_create_static() API.\n\nSupports caller-provided static stacks.\nDefault 0 on 8051 to save Flash/XRAM."
+    ["HAL_USE_TIMER_DAEMON"]="Run software timer callbacks in a daemon task.\n\n0=ISR direct, 1=deferred daemon task."
+    ["HAL_USE_ASSERT"]="Enable runtime HAL_ASSERT(expr) checks.\n\nCalls weak hal_assert_failed(file, line)."
+    ["HAL_USE_TASK_STATS"]="Enable per-task and total context-switch counters.\n\nExposes task_get_switch_count() and kernel_get_total_switches()."
+    ["HAL_USE_HARDFAULT_HOOK"]="Enable optional weak Cortex-M HardFault_Handler hook.\n\nProvides stacked frame and EXC_RETURN to hal_hardfault_hook()."
     ["HAL_TIME_SLICE"]="Time-slice round-robin period in ticks.\n\n> 0: Enable time-slice scheduling\n= 0: Pure priority scheduling only\n\nAt 100Hz: 5 ticks = 50ms"
 )
 
@@ -259,25 +285,32 @@ generate_header() {
 
 /** @brief Event-driven IPC wait queues (default: 0 on 8051 to save Flash/XRAM, 1 elsewhere) */
 #ifndef HAL_USE_WAIT_QUEUE
-#if defined(__SDCC) || defined(SDCC) || defined(__KEIL__) || defined(__C51__) || defined(__IAR__)
-#define HAL_USE_WAIT_QUEUE  0
-#else
-#define HAL_USE_WAIT_QUEUE  1
-#endif
+#define HAL_USE_WAIT_QUEUE  ${CONFIG_VALUES[HAL_USE_WAIT_QUEUE]}
 #endif
 
 /** @brief Static stack task creation API (default: 0 on 8051 to save Flash/XRAM, 1 elsewhere) */
 #ifndef HAL_USE_STATIC_TASK
-#if defined(__SDCC) || defined(SDCC) || defined(__KEIL__) || defined(__C51__) || defined(__IAR__)
-#define HAL_USE_STATIC_TASK  0
-#else
-#define HAL_USE_STATIC_TASK  1
-#endif
+#define HAL_USE_STATIC_TASK  ${CONFIG_VALUES[HAL_USE_STATIC_TASK]}
 #endif
 
 /** @brief Run software timer callbacks in a dedicated daemon task (0=ISR direct, 1=daemon task) */
 #ifndef HAL_USE_TIMER_DAEMON
-#define HAL_USE_TIMER_DAEMON  0
+#define HAL_USE_TIMER_DAEMON  ${CONFIG_VALUES[HAL_USE_TIMER_DAEMON]}
+#endif
+
+/** @brief Enable runtime HAL_ASSERT(expr) checks (0=disabled, 1=enabled) */
+#ifndef HAL_USE_ASSERT
+#define HAL_USE_ASSERT  ${CONFIG_VALUES[HAL_USE_ASSERT]}
+#endif
+
+/** @brief Enable per-task and total context-switch counters (0=disabled, 1=enabled) */
+#ifndef HAL_USE_TASK_STATS
+#define HAL_USE_TASK_STATS  ${CONFIG_VALUES[HAL_USE_TASK_STATS]}
+#endif
+
+/** @brief Enable optional weak Cortex-M HardFault_Handler diagnostic hook (0=disabled, 1=enabled) */
+#ifndef HAL_USE_HARDFAULT_HOOK
+#define HAL_USE_HARDFAULT_HOOK  ${CONFIG_VALUES[HAL_USE_HARDFAULT_HOOK]}
 #endif
 
 /** @} */

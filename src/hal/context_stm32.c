@@ -272,3 +272,34 @@ void hal_timer_init(void) {
                     SysTick_CTRL_TICKINT_Msk |
                     SysTick_CTRL_ENABLE_Msk;
 }
+
+#if HAL_USE_HARDFAULT_HOOK
+/* ============================================================
+ * Optional Cortex-M HardFault diagnostic hook
+ * ============================================================
+ * Disabled by default (HAL_USE_HARDFAULT_HOOK=0) so it never
+ * conflicts with an application's own HardFault_Handler.
+ *
+ * Stacked frame layout: [0]=R0 [1]=R1 [2]=R2 [3]=R3 [4]=R12
+ *                       [5]=LR [6]=PC [7]=xPSR
+ */
+__attribute__((weak)) void hal_hardfault_hook(const hal_u32 * stacked_frame, hal_u32 exc_return) {
+    (void)stacked_frame;
+    (void)exc_return;
+    __disable_irq();
+    while (1) {
+        /* Override hal_hardfault_hook() to inspect PC/LR/CFSR or trigger reset */
+    }
+}
+
+__attribute__((naked)) void HardFault_Handler(void) {
+    __asm volatile (
+        "tst lr, #4\n"
+        "ite eq\n"
+        "mrseq r0, msp\n"
+        "mrsne r0, psp\n"
+        "mov r1, lr\n"
+        "b hal_hardfault_hook\n"
+    );
+}
+#endif

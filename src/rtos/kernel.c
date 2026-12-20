@@ -64,6 +64,9 @@ volatile unsigned char hal_saved_irq = 0;
 
 /** @brief RTOS 运行标志（0=未启动, 1=运行中） */
 hal_u8 rtos_running = 0;
+#if HAL_USE_TASK_STATS
+static volatile hal_u32 kernel_total_switches = 0;
+#endif
 
 /** @} */
 
@@ -110,11 +113,17 @@ void kernel_init(void) {
 #if HAL_USE_STATIC_TASK
         task_table[i].is_static_stack = 0;
 #endif
+#if HAL_USE_TASK_STATS
+        task_table[i].switch_count = 0;
+#endif
     }
 
     current_task = 0;
     num_tasks = 0;
     rtos_running = 0;
+#if HAL_USE_TASK_STATS
+    kernel_total_switches = 0;
+#endif
     hal_critical_depth = 0;
     hal_saved_irq = 0;
 }
@@ -179,6 +188,9 @@ static hal_task_id_t task_init_slot(hal_u8 i, task_func_t task_func, hal_priorit
 #endif
     task_table[i].task_func = task_func;
     task_table[i].is_static_stack = is_static;
+#if HAL_USE_TASK_STATS
+    task_table[i].switch_count = 0;
+#endif
 
     if (i >= num_tasks) {
         num_tasks = i + 1;
@@ -325,6 +337,9 @@ hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_si
     task_table[i].wait_obj_type = WAIT_OBJ_NONE;
 #endif
     task_table[i].task_func = task_func;
+#if HAL_USE_TASK_STATS
+    task_table[i].switch_count = 0;
+#endif
 
     if (i >= num_tasks) {
         num_tasks = i + 1;
@@ -615,8 +630,47 @@ void scheduler(void) {
         task_table[next_task].state = TASK_RUNNING;
         task_table[next_task].time_slice = HAL_TIME_SLICE;  /* 重置时间片 */
         current_task = next_task;
+#if HAL_USE_TASK_STATS
+        task_table[next_task].switch_count++;
+        kernel_total_switches++;
+#endif
     }
 }
+
+#if HAL_USE_ASSERT
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((weak))
+#endif
+void hal_assert_failed(const char * file, hal_u16 line) {
+    (void)file;
+    (void)line;
+    ENTER_CRITICAL();
+    while (1) {
+        /* Override hal_assert_failed() in application to log/reset */
+    }
+}
+#endif
+
+#if HAL_USE_TASK_STATS
+hal_u32 task_get_switch_count(hal_task_id_t task_id) {
+    hal_u32 count;
+    if (!IS_VALID_TASK_ID(task_id)) {
+        return 0;
+    }
+    ENTER_CRITICAL();
+    count = task_table[task_id].switch_count;
+    EXIT_CRITICAL();
+    return count;
+}
+
+hal_u32 kernel_get_total_switches(void) {
+    hal_u32 count;
+    ENTER_CRITICAL();
+    count = kernel_total_switches;
+    EXIT_CRITICAL();
+    return count;
+}
+#endif
 
 /**
  * @brief 启动 RTOS

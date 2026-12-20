@@ -152,7 +152,19 @@ typedef struct {
 #if defined(HAL_USE_NEWLIB_REENT) && HAL_USE_NEWLIB_REENT
     struct _reent reent;             ///< 任务专属 newlib 重入状态（_impure_ptr）
 #endif
+#if HAL_USE_TASK_STATS
+    hal_u32 switch_count;            ///< 该任务被调度切入执行的累计次数
+#endif
 } tcb_t;
+
+#if HAL_USE_ASSERT
+/** @brief 断言失败钩子（GCC/Clang 下为弱符号，可由应用覆盖） */
+void hal_assert_failed(const char * file, hal_u16 line);
+#define HAL_ASSERT(expr) \
+    do { if (!(expr)) { hal_assert_failed(__FILE__, (hal_u16)(__LINE__)); } } while (0)
+#else
+#define HAL_ASSERT(expr) ((void)0)
+#endif
 
 /**
  * @defgroup kernel_functions 内核函数
@@ -389,6 +401,14 @@ void context_restore(void);
 
 /** @brief 执行完整的上下文切换（保存当前 + 恢复下一个） */
 void context_switch(void);
+
+#if HAL_USE_TASK_STATS
+/** @brief 获取指定任务被调度切入执行的累计次数 */
+hal_u32 task_get_switch_count(hal_task_id_t task_id);
+
+/** @brief 获取内核累计上下文切换总次数 */
+hal_u32 kernel_get_total_switches(void);
+#endif
 
 /**
  * @brief 初始化任务栈

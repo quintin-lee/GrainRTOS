@@ -119,6 +119,21 @@
 #define HAL_USE_TIMER_DAEMON  0
 #endif
 
+/** @brief Enable runtime HAL_ASSERT(expr) checks (0=disabled, 1=enabled) */
+#ifndef HAL_USE_ASSERT
+#define HAL_USE_ASSERT  0
+#endif
+
+/** @brief Enable per-task and total context-switch counters (0=disabled, 1=enabled) */
+#ifndef HAL_USE_TASK_STATS
+#define HAL_USE_TASK_STATS  0
+#endif
+
+/** @brief Enable optional weak Cortex-M HardFault_Handler diagnostic hook (0=disabled, 1=enabled) */
+#ifndef HAL_USE_HARDFAULT_HOOK
+#define HAL_USE_HARDFAULT_HOOK  0
+#endif
+
 /** @} */
 
 /**
