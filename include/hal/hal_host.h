@@ -12,7 +12,7 @@
  * - 提供模拟 tick 和调度的辅助函数
  * 
  * @par 使用方法:
- * 编译时定义 HOST_TEST 宏，链接 host_stubs.c 即可
+ * 编译时定义 HOST_TEST 宏，链接 test/context_host.c 即可
  * 
  * @author RTOS Team
  * @date 2026

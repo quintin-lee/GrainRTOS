@@ -504,7 +504,7 @@ src/hal/
 └── context_stm32.c     # STM32 (Cortex-M) PendSV 上下文切换
 
 test/
-└── host_stubs.c        # Host 测试模拟实现 (tick, context switch)
+└── context_host.c      # Host 测试上下文与 tick 模拟实现
 ```
 
 ### 6.2 自动编译器检测
@@ -552,7 +552,7 @@ Host-based 测试在 x86/Linux 上运行，无需任何硬件或模拟器。通�
 │         test/test_runner.h/c             │
 │        (TEST_ASSERT, test_report)        │
 ├──────────────────────────────────────────┤
-│         test/host_stubs.c                │
+│         test/context_host.c              │
 │  (host_test_tick, hal_context_switch)    │
 ├──────────────────────────────────────────┤
 │           RTOS Modules (src/rtos/)       │

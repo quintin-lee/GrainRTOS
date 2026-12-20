@@ -3087,7 +3087,7 @@ int main(void) {
     test_scheduler_single_task();
     test_scheduler_no_ready_tasks();
 
-    // Integration tests - Real task switching with task_runner
+    // Integration tests
     test_real_task_execution();
     test_real_task_delay_wakeup();
     test_real_task_yield();
