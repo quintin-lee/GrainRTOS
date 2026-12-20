@@ -150,25 +150,31 @@ start_rtos() 初始化:
     next_task.time_slice = HAL_TIME_SLICE  // 重置时间片
 ```
 
+**协作式主动让出 (`task_yield()`):**
+
+`task_yield()` 在上下文切换前将 RUNNING 的当前任务标记为 READY（其它状态保持不变），
+因此即使 `HAL_TIME_SLICE=0` 或当前时间片尚未耗尽，也能立即轮转到下一个同优先级 READY 任务。
+调度器本身只在 `HAL_TIME_SLICE>0` 且时间片耗尽时由 tick 驱动同优先级轮转。
+
 **HAL_TIME_SLICE 配置:**
 
 在 `hal_config.h` 中配置时间片长度:
 
 ```c
-#define HAL_TIME_SLICE  5  // 5 ticks = 50ms @ 100Hz
+#define HAL_TIME_SLICE  0  // 0 = 禁用 tick 时间片（8051_standard 默认）；task_yield() 仍可同级轮转
 ```
 
 | 值 | 行为 |
 |----|------|
-| `> 0` | 启用时间片轮转，同优先级任务每 N ticks 轮转一次 |
-| `= 0` | 禁用时间片，纯优先级调度 (同优先级任务仅在阻塞时切换) |
+| `> 0` | 启用 tick 驱动的时间片轮转，同优先级任务每 N ticks 轮转一次 |
+| `= 0` | 禁用 tick 时间片；抢占仍基于优先级，同优先级任务仅在阻塞或显式 `task_yield()` 时切换 |
 
-默认值 5 ticks 在 100Hz 系统节拍下等于 50ms，适合大多数 8051 应用场景。
+8051_standard 默认 0 以节省 Flash/切换开销；需要 tick 公平轮转时可设为 5~10 ticks。
 对于实时性要求更高的场景可减小该值；对于希望减少上下文切换开销的场景可增大该值。
 
 **抢占触发点:**
 - Timer0 ISR 周期抢占 (10ms)
-- Timer0 ISR 时间片耗尽抢占 (50ms 默认)
+- Timer0 ISR 时间片耗尽抢占 (`HAL_TIME_SLICE>0` 时按配置生效)
 - `task_yield()` 主动让出
 - `task_delay()` / `event_group_wait()` / `semaphore_wait()` 阻塞让出
 
@@ -320,10 +326,19 @@ event_group_set(eg, FLAG_A):
       if RUNNING and remaining > 0:
         remaining--
         if remaining == 0:
-          callback()
+          非 daemon 模式: 直接调用 callback()
+          daemon 模式: pending_count++、置 pending_any 并唤醒 daemon 任务
           if PERIODIC: remaining = interval
           else: state = EXPIRED
+
+sw_timer_stop():
+  对非 UNUSED 槽位置 EXPIRED 并清零 pending_count（含已到期单次定时器的待分发回调；
+  UNUSED 槽位保持 UNUSED）。
 ```
+
+- 非 daemon 模式回调在 tick ISR 中执行，必须短小且不得阻塞/调用可能睡眠的 API。
+- `HAL_USE_TIMER_DAEMON=1` 时回调由 daemon 任务在任务上下文延迟分发；8051 默认
+  `HAL_TIMER_DAEMON_STACK_SIZE=96`（16B 上下文帧加调用栈余量），其他平台 256B。
 
 **API:**
 
@@ -340,53 +355,51 @@ event_group_set(eg, FLAG_A):
 
 ### 3.10 上下文切换 (context_sdcc_8051.c)
 
-**位置:** `src/hal/context_sdcc_8051.c`
+**位置:** `src/hal/context_sdcc_8051.c`（Keil/IAR 端口为 15B 帧 Experimental 实现）
 
-上下文切换代码已移至 HAL 层，实现芯片相关的寄存器保存/恢复逻辑。
+8051 的硬件 SP 仅 8 位且只索引内部 IDATA，无法直接指向 XDATA 任务栈。SDCC 端口采用
+“共享 IDATA 工作栈 + XDATA 快照交换”方案：
 
-#### 上下文帧格式 (13 字节)
+- 首个任务启动前记录 `hal_idata_stack_base = SP + 1`；所有任务运行期间共享一段 IDATA 工作区。
+- 上下文切换时把活动区间 `IDATA[base .. SP]` 快照到当前任务的 XDATA `stack_base`（长度保存在
+  `task_sp_len`），再运行 `scheduler()`，随后将下一任务的 XDATA 快照拷回 IDATA 并设置 SP。
+- 溢出检查：IDATA 活动长度超过 `task_stack_size` 时触发溢出路径，避免截断/越界写。
+- SDCC 端口要求所有任务和中断使用寄存器 bank 0（禁止 `__using(1..3)`）。
+
+#### 初始栈帧格式 (SDCC 8051，16 字节，XDATA 升序)
 
 ```
-中断发生时硬件自动压栈:
-  [SP+0]  PCH (PC 高字节)
-  [SP+1]  PCL (PC 低字节)
-  [SP+2]  PSW
-
-软件保存的寄存器 (hal_context_save):
-  [SP+3]  ACC
-  [SP+4]  B
-  [SP+5]  PSW
-  [SP+6]  DPL
-  [SP+7]  DPH
-  [SP+8]  R0
-  [SP+9]  R1
-  [SP+10] R2
-  [SP+11] R3
-  [SP+12] R4
-  [SP+13] R5
-  [SP+14] R6
-  [SP+15] R7
+[0]  PCL (task_func 低字节)
+[1]  PCH (task_func 高字节)
+[2]  ACC = 0
+[3]  B   = 0
+[4]  PSW = 0 (bank 0)
+[5]  DPL = 0
+[6]  DPH = 0
+[7..14] R0..R7 = 0
+[15] BP = 0
 ```
 
-#### API
+协作切换 `hal_context_switch()` 以 naked 汇编压入 14 个寄存器（ACC、B、PSW、DPL、DPH、R0-R7、BP），
+调用快照/调度/恢复路径后弹出寄存器并返回。非 SDCC 端口的 15B 帧 (PC+13 寄存器) 仍为 Experimental，
+尚未在商业 Keil/IAR 工具链上验证。
+
+#### STM32 (Cortex-M) 与 Host 端口
+
+- STM32：初始任务帧 17 words = 68B（硬件 8 words 帧 + EXC_RETURN + R4-R11），由 `hal_context_init_stack_slot()`
+  校验对齐/上下界后写入；PendSV 切换时校验保存和恢复的 PSP 是否位于对应任务栈 `[base, base+size)` 内，
+  越界走栈溢出 hook/回退路径。
+- Host：`test/context_host.c` 仅构建 13 字节模拟帧并让 `hal_context_switch()` 直接调用 `scheduler()`，
+  用于逻辑/金丝雀测试，不是真实寄存器切换或指令级仿真。
+
+#### HAL 上下文 API
 
 | 函数 | 说明 |
 |------|------|
-| `hal_context_save()` | 保存当前任务寄存器到栈 (ISR 调用) |
-| `hal_context_restore()` | 从栈恢复下一任务寄存器 |
-| `hal_context_switch()` | 完整上下文切换流程 |
-| `hal_context_init_stack()` | 初始化任务栈帧，设置返回地址 |
-
-#### 切换流程
-
-```
-Timer0 ISR 触发:
-  1. 硬件自动压栈 PC, PSW
-  2. hal_context_save()    → 压栈 ACC, B, PSW, DPL, DPH, R0-R7
-  3. hal_context_switch()  → 保存 SP, 调用 scheduler(), 加载新 SP
-  4. hal_context_restore() → 弹栈 R7-R0, DPH, DPL, PSW, B, ACC
-  5. RETI                  → 弹栈 PC, PSW，跳转到新任务
-```
+| `hal_context_save()` | 兼容/保存入口（SDCC 的保存内联在切换汇编中；STM32 为空实现） |
+| `hal_context_restore()` | 兼容/恢复入口（同上） |
+| `hal_context_switch()` | 触发完整上下文切换（8051 快照交换 / STM32 PendSV / Host 调度模拟） |
+| `hal_context_init_stack_slot()` | 按 TCB 槽位校验并初始化平台栈帧，返回 `HAL_OK` 或 `HAL_INVALID_PARAM` |
 
 ---
 
@@ -433,10 +446,11 @@ GrainRTOS 使用基于 `dialog` 的 TUI 配置系统，支持按平台一键切�
 
 | 预设 | 平台 | 任务数 | 内存池 | 栈大小 | 启用功能 |
 |------|------|--------|--------|--------|----------|
-| 8051_minimal | 8051 | 4 | 64B | 32B | 核心 |
-| 8051_standard | 8051 | 4 | 64B | 32B | 核心+Mutex |
-| 8051_ipc | 8051 | 8 | 128B | 32B | 核心+Queue+Event+Sem+Mutex |
-| 8051_full | 8051 | 8 | 256B | 48B | 全部 |
+| 8051_minimal | 8051 | 4 | 128B | 32B | 核心（最多 3 个 32B 动态任务栈） |
+| 8051_standard | 8051 | 4 | 128B | 32B | 核心+Mutex（最多 3 个 32B 动态任务栈） |
+| 8051_ipc | 8051 | 8 | 128B | 32B | 核心+Queue+Event+Sem+Mutex（8 任务配置需外扩 XRAM，动态栈预算见配置注释） |
+| 8051_full | 8051 | 8 | 256B | 48B | 全部（需外扩 XRAM） |
+| 8051_stc89_prod | 8051 | 3 | 0B（静态 3×48B） | 48B | 核心+WDT+Idle Sleep，50Hz |
 | stm32_minimal | STM32 | 8 | 256B | 128B | 核心 |
 | stm32_standard | STM32 | 16 | 512B | 256B | 核心+Mutex |
 | stm32_ipc | STM32 | 16 | 1024B | 256B | 核心+Queue+Event+Sem+Mutex |
@@ -518,8 +532,10 @@ test/
     #include "hal/hal_keil_8051.h"
 #elif defined(__IAR__)
     #include "hal/hal_iar_8051.h"
-#elif defined(__ARMCC_VERSION) || defined(__GNUC__)
+#elif defined(__ARMCC_VERSION) || defined(STM32F103xB) || defined(STM32F407xx) || defined(USE_HAL_DRIVER)
     #include "hal/hal_stm32.h"
+#else
+    #error "Unknown platform: define HOST_TEST, an 8051 compiler macro, or STM32 device macros"
 #endif
 ```
 
@@ -547,13 +563,16 @@ Host-based 测试在 x86/Linux 上运行，无需任何硬件或模拟器。通�
 ```
 ┌──────────────────────────────────────────┐
 │           test/test_rtos.c               │
-│         (40 test cases, 151 asserts)     │
+│  116 unit cases + 22 integration cases   │
+│  default: 137 cases / 667 asserts        │
+│  daemon:  138 cases / 681 asserts        │
 ├──────────────────────────────────────────┤
 │         test/test_runner.h/c             │
 │        (TEST_ASSERT, test_report)        │
 ├──────────────────────────────────────────┤
 │         test/context_host.c              │
-│  (host_test_tick, hal_context_switch)    │
+│ (host_test_tick, scheduler stub, 13B     │
+│  simulated frame; not real switch)       │
 ├──────────────────────────────────────────┤
 │           RTOS Modules (src/rtos/)       │
 │  kernel, memory, timer, mutex, sem,      │
@@ -569,8 +588,8 @@ Host-based 测试在 x86/Linux 上运行，无需任何硬件或模拟器。通�
 | 硬件功能 | Host 模拟方式 |
 |----------|--------------|
 | 系统节拍 | `host_test_tick()` 手动递增 `system_ticks` |
-| 上下文切换 | `hal_context_switch()` 直接调用 `scheduler()` |
-| 栈初始化 | `hal_context_init_stack()` 空操作 |
+| 上下文切换 | `hal_context_switch()` 直接调用 `scheduler()`，不保存/恢复真实 CPU 寄存器 |
+| 栈初始化 | `hal_context_init_stack_slot()` 校验槽位/大小并写入 13B 模拟帧，返回状态码 |
 | 临界区 | `HAL_ENTER_CRITICAL()` 空操作 (单线程) |
 | 定时器 | `sw_timer_process()` 通过 `host_test_tick()` 触发 |
 
@@ -582,23 +601,25 @@ bash scripts/run_host_tests.sh
 
 输出示例:
 ```
-  Total:  151
-  Passed: 151
+  Total:  667
+  Passed: 667
   Failed: 0
 ```
+
+注意：Host 测试验证调度/状态机/IPC 逻辑与模拟栈帧，不替代真实 8051 指令/寄存器切换或真机验证。
 
 ---
 
 ## 9. 配置矩阵
 
-| 宏 | 默认值 | 说明 |
+| 宏 | 默认值 (`8051_standard`) | 说明 |
 |----|--------|------|
 | HAL_FOSC | 11059200UL | 系统时钟 |
 | HAL_TICK_HZ | 100 | 系统节拍频率 |
 | HAL_MAX_TASKS | 4 | 最大任务数 |
-| HAL_MEM_POOL_SIZE | 64 | 内存池大小 |
+| HAL_MEM_POOL_SIZE | 128 | 内存池大小（最多容纳 3 个 32B 动态任务栈） |
 | HAL_STACK_SIZE | 32 | 任务栈大小 |
-| HAL_TIME_SLICE | 5 | 时间片长度 (ticks)，0=禁用 |
+| HAL_TIME_SLICE | 0 | 时间片长度 (ticks)，0=禁用 tick 时间片 |
 
 ---
 
@@ -606,9 +627,14 @@ bash scripts/run_host_tests.sh
 
 | 限制 | 说明 | 影响 |
 |------|------|------|
-| 无栈保护 | 无硬件栈溢出检测 | 需合理设置栈大小 (可用 canary 软件检测) |
+| 无栈保护 | 无硬件栈溢出检测 | 需合理设置栈大小 (可用 canary 软件检测；手工检查，非自动) |
 | Flash 限制 | 8KB Flash 限制功能扩展 | 需通过 hal_config.h 按需启用模块 |
 | 单地址空间 | 8051 无 MPU/MMU | 无内存保护，任务可互相干扰 |
+| 8051 共享 IDATA 栈 | 上下文切换依赖 bank 0、单全局 `hal_yield_ea` 与 IDATA 快照 | 业务任务须在 EA=1 临界区外调用 `task_yield()`，中断不得切换寄存器 bank |
+| Keil/IAR 端口 | 仅 mock 语法/汇编配对检查 | Experimental，未在商业编译器/真机验证 |
+| Host 测试桩 | 不执行真实寄存器切换 | 需配合 uCsim 冒烟与真机/目标验证 |
+| 内存池预算 | `8051_standard` 128B 池只能容纳 3 个 32B 动态栈 | 第 4 个动态任务需扩池或外扩 XRAM |
+| Pulse/外部模拟器记录 | 仓库无对应脚本或可复现日志 | 不计入自动化验证，需真机/自行复现 |
 
 ---
 

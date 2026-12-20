@@ -7,25 +7,25 @@
  * task state through the scheduler without actual CPU register manipulation.
  *
  * @par Design:
- * - hal_context_save() / hal_context_restore() are no-ops (unit tests don't
- *   need real context switching)
- * - hal_context_switch() calls scheduler() to update current_task
- * - hal_context_init_stack() builds a simulated 8051 stack frame for
- *   stack inspection and overflow detection tests
+ * - This is a scheduler-level test stub, not a cycle/register-accurate 8051
+ *   emulator or a real CPU context switch.
+ * - hal_context_save() / hal_context_restore() are no-ops.
+ * - hal_context_switch() calls scheduler() to update current_task.
+ * - hal_context_init_stack_slot() validates slot/size/function and builds a
+ *   13-byte Host test frame for stack-inspection/canary tests.
  *
- * @par Simulated 8051 Context Frame:
- * The context frame mirrors the real 8051 layout for test accuracy:
- *   [SP+0]  R7
- *   [SP+1]  R6
- *   [SP+2]  R5
- *   [SP+3]  R4
- *   [SP+4]  R3
+ * @par Simulated Host Context Frame (13 bytes, not the 16-byte SDCC XDATA frame):
+ *   [SP+0]  PCH (return address high)
+ *   [SP+1]  PCL (return address low)
+ *   [SP+2]  PSW
+ *   [SP+3]  R0
+ *   [SP+4]  R1
  *   [SP+5]  R2
- *   [SP+6]  R1
- *   [SP+7]  R0
- *   [SP+8]  PSW
- *   [SP+9]  PCL (return address low)
- *   [SP+10] PCH (return address high)
+ *   [SP+6]  R3
+ *   [SP+7]  R4
+ *   [SP+8]  R5
+ *   [SP+9]  R6
+ *   [SP+10] R7
  *
  * @par Usage:
  * Compile tests with -DHOST_TEST and link this file.
@@ -50,7 +50,7 @@
  * @{
  */
 
-/** @brief Size of simulated 8051 context frame (matches real hardware) */
+/** @brief Size of simulated Host test context frame (not the 8051 SDCC frame) */
 #define CONTEXT_FRAME_SIZE 13
 
 /** @} */

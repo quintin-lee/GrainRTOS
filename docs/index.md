@@ -60,8 +60,8 @@
 ├── examples/               # 示例代码
 ├── lib/                    # 外部库
 ├── test/                   # 测试代码
-│   ├── test_rtos.c         # 单元测试用例 (40 cases)
-│   ├── test_integration.c  # 集成测试用例 (14 cases)
+│   ├── test_rtos.c         # 单元测试用例 (116 cases)
+│   ├── test_integration.c  # 集成测试用例 (22 cases, Test19 条件编译)
 │   ├── test_runner.h/c     # 测试框架
 │   └── context_host.c      # Host 上下文与 tick 模拟实现
 └── platformio.ini          # 构建配置

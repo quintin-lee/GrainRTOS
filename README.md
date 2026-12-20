@@ -3,7 +3,7 @@
 [![PlatformIO](https://img.shields.io/badge/PlatformIO-STC89C52RC-blue)](https://platformio.org/)
 [![SDCC](https://img.shields.io/badge/Compiler-SDCC%204.1.0-green)](https://sdcc.sourceforge.net/)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
-[![Tests](https://img.shields.io/badge/Tests-628%2F628%20passing-brightgreen)](scripts/run_host_tests.sh)
+[![Tests](https://img.shields.io/badge/Tests-667%2F667%20passing-brightgreen)](scripts/run_host_tests.sh)
 
 针对 8051 微控制器设计的轻量级**抢占式**实时操作系统，通过 HAL 层支持跨平台移植 (8051/STM32)。
 
@@ -11,7 +11,7 @@
 
 | 特性 | 说明 |
 |------|------|
-| 调度方式 | **抢占式**优先级调度 (Timer ISR 触发) + 同优先级轮转 |
+| 调度方式 | **抢占式**优先级调度 (Timer ISR 触发) + 同优先级轮转 (`HAL_TIME_SLICE>0` 按 tick 时间片；`task_yield()` 可主动同级轮转) |
 | 最大任务数 | 4 (可配置) |
 | 优先级 | 5 级 (HIGHEST ~ IDLE) |
 | 系统节拍 | Timer0 100Hz 中断 |
@@ -21,9 +21,9 @@
 | 超时支持 | 队列/事件/信号量/互斥量均支持超时等待 |
 | 内存管理 | **首次适配动态分配器 (First-Fit，支持对齐、越界与双释放保护)** |
 | 栈保护 | **Canary 检测 (软件，通过 `HAL_USE_STACK_CANARY` 控制)** |
-| Flash 占用 | ~6.2KB (6383/8192B，STC89C52RC，`8051_standard` 配置；XRAM 228/256B) |
+| Flash 占用 | ~6.7KB (PlatformIO 6812/8192B；`check_sdcc_size.sh` 门禁 6446/8192B、XRAM 207/256B；STC89C52RC `8051_standard`) |
 | HAL 层 | 支持多平台 (8051 SDCC/Keil/IAR, STM32 Cortex-M, Host x86) |
-| 测试 | **Host-based 单元测试 (x86/Linux, 134 用例, 628 断言，ASAN/UBSAN 通过)** |
+| 测试 | **Host-based 单元 + 集成测试 (x86/Linux，默认 137 用例 / 667 断言；daemon 模式 138 / 681，ASAN/UBSAN 通过)** |
 
 ## 快速开始
 
@@ -56,19 +56,19 @@ bash scripts/run_host_tests.sh
 bash scripts/run_host_tests.sh
 ```
 
-测试覆盖 8 个模块、134 个测试用例、628 个断言（支持 `HOST_SANITIZE=1` 与 `HOST_TEST_FLAGS` 裁剪组合验证）:
+测试覆盖 116 个单元测试用例 + 22 个集成测试用例（`Test 19` daemon 模式为条件编译用例）：默认配置运行 137 个用例 / 667 个断言，启用 `HAL_USE_TIMER_DAEMON=1` 运行 138 个用例 / 681 个断言。支持 `HOST_SANITIZE=1` 与 `HOST_TEST_FLAGS` 裁剪组合验证。
 
-| 模块 | 用例数 | 覆盖内容 |
-|------|--------|----------|
-| Memory | 7 | 分配/释放/碎片/耗尽/全分配全释放 |
-| Kernel | 8 | 创建/删除/挂起/恢复/调度/优先级/边界 |
-| Timer | 3 | 节拍计数/延时唤醒/多任务延时 |
-| Mutex | 4 | 基础锁/双重获取/非持有者释放/优先级继承 |
-| Semaphore | 3 | 基础操作/耗尽/最大值限制 |
-| Event | 4 | 置位清除/WAIT ANY/WAIT ALL/阻塞唤醒 |
-| Queue | 5 | 收发/FIFO/满条件/回绕/空接收 |
-| Software Timer | 8 | 创建/单次/周期/停止重启/删除/多定时器/池限制 |
-| **Integration** | **18** | **任务切换/事件驱动/多任务协作/PI链式继承/等待队列/静态任务/回归护栏** |
+| 模块 | 覆盖内容 |
+|------|----------|
+| Memory | 分配/释放/碎片/耗尽/全分配全释放 |
+| Kernel | 创建/删除/挂起/恢复/调度/优先级校验/边界 |
+| Timer | 节拍计数/延时唤醒/多任务延时 |
+| Mutex | 基础锁/双重获取/非持有者释放/优先级继承/多锁遍历与超时清理 |
+| Semaphore | 基础操作/耗尽/最大值限制 |
+| Event | 置位清除/WAIT ANY/WAIT ALL/阻塞唤醒 |
+| Queue | 收发/FIFO/满条件/回绕/空接收 |
+| Software Timer | 创建/单次/周期/停止重启/删除/多定时器/池限制/daemon 延迟分发 |
+| **Integration** | **任务切换/事件驱动/多任务协作/PI 链式继承/等待队列/静态任务/回归护栏/HAL 栈校验** |
 
 ### 集成测试覆盖
 
@@ -76,7 +76,8 @@ bash scripts/run_host_tests.sh
 |-------|------|------|
 | Phase 1 | 任务创建和执行 | 验证任务创建、状态管理、基本执行 |
 | | 任务延时和唤醒 | 验证 task_delay() 阻塞和 tick 到期唤醒 |
-| | 任务 yield 和轮换 | 验证 task_yield() 触发调度器轮换 |
+| | 任务 yield 和轮换 | 验证 `task_yield()` 主动切换并同级轮转（含 `HAL_TIME_SLICE=0`） |
+| | 优先级范围校验 | 验证创建/恢复/设置优先级拒绝越界值 |
 | | 优先级抢占 | 验证高优先级任务抢占低优先级 |
 | | 时间片轮转 | 验证同优先级任务时间片轮转 |
 | Phase 2 | 事件组阻塞/唤醒 | 验证 EVENT_WAIT_ANY 模式 |
@@ -91,7 +92,7 @@ bash scripts/run_host_tests.sh
 | Phase 4 | 互斥锁多锁与链式 PI | 验证多锁乱序释放、链式继承、删除释放、即时 yield |
 | | IPC 等待队列与 NULL 守卫 | 验证优先级唤醒、保留超时重试与空指针防护 |
 | | 静态任务与可观测性 | 验证 `task_create_static()`、栈高水位、tick 回绕宏 |
-| | 审查回归护栏 | 验证 8B 对齐、canary 边界检测、timer 模式校验与 PI 边角 |
+| | 审查回归护栏 | 验证 8B 对齐、canary 边界检测、timer 模式校验、HAL 栈槽校验、互斥锁多锁超时/挂起清理与 PI 边角 |
 
 ### 编写应用
 
@@ -205,8 +206,8 @@ void task1(void) {
 │   ├── verify_task_switch.sh
 │   └── run_host_tests.sh   # Host-based 测试
 ├── test/                   # 测试代码
-│   ├── test_rtos.c         # 单元测试用例 (40 cases)
-│   ├── test_integration.c  # 集成测试用例 (14 cases)
+│   ├── test_rtos.c         # 单元测试用例 (116 cases)
+│   ├── test_integration.c  # 集成测试用例 (22 cases, Test19 条件编译)
 │   ├── test_runner.h/c     # 测试框架
 │   └── context_host.c      # Host 上下文与 tick 模拟实现
 ├── docs/                   # 文档
@@ -218,10 +219,10 @@ void task1(void) {
 
 | 平台 | 编译器 | 架构 | 上下文切换 | 状态 |
 |------|--------|------|-----------|------|
-| STC89C52RC | SDCC | 8051 | Timer0 ISR | ✅ 已验证（模拟器） |
+| STC89C52RC | SDCC | 8051 | Timer0 ISR | ✅ 自动构建/体积门禁 + uCsim 冒烟（非真机/完整指令验证） |
 | STC89C52RC | Keil C51 | 8051 | Timer0 ISR | 🧪 Experimental（未在商业编译器验证） |
 | STC89C52RC | IAR 8051 | 8051 | Timer0 ISR | 🧪 Experimental（未在商业编译器验证） |
-| STM32F103 / F407 | ARM GCC | Cortex-M3 / M4F | PendSV | ✅ 已编译验证（F103 已过模拟器，待真机） |
+| STM32F103 / F407 | ARM GCC | Cortex-M3 / M4F | PendSV | ✅ 编译/链接门禁验证（含示例，待真机；历史模拟器结果未纳入仓库自动化） |
 | Host (x86) | GCC | x86_64 | N/A | ✅ 测试用 |
 
 ## 配置

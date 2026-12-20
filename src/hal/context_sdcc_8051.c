@@ -10,7 +10,8 @@
  * starting at hal_idata_stack_base, and on context switch its active slice
  * IDATA[base .. SP] is saved to / restored from its XDATA stack_base buffer.
  *
- * Ascending 8051 initial task frame stored in XDATA[0..14]:
+ * Ascending 8051 initial task frame stored in XDATA[0..15] (16 bytes,
+ * 2-byte return address + 14 pushed registers including BP):
  *   [0]  PCL (task_func low byte)
  *   [1]  PCH (task_func high byte)
  *   [2]  ACC = 0
@@ -19,6 +20,11 @@
  *   [5]  DPL = 0
  *   [6]  DPH = 0
  *   [7..14] R0..R7 = 0
+ *   [15] BP = 0
+ *
+ * Cooperative switches snapshot the shared IDATA working slice to the
+ * outgoing task's XDATA stack_base and copy the incoming slice back before
+ * restoring registers. Initial frames are therefore built in XDATA.
  *
  * NOTE: Tasks and interrupts MUST use register bank 0 (no __using(1..3)).
  */
@@ -283,7 +289,7 @@ hal_status_t hal_context_init_stack_slot(hal_task_id_t slot, hal_u8 HAL_XDATA * 
     stack[0] = (hal_u8)(func_addr & 0xFF);  /* PCL */
     stack[1] = (hal_u8)(func_addr >> 8);    /* PCH */
 
-    /* ACC, B, PSW, DPL, DPH, R0..R7 all zeroed (bank 0) */
+    /* ACC, B, PSW, DPL, DPH, R0..R7, BP all zeroed (bank 0) */
     for (i = 2; i < CONTEXT_FRAME_SIZE; i++) {
         stack[i] = 0x00;
     }

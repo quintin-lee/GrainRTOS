@@ -187,7 +187,7 @@ void hal_context_init_stack(hal_u8 HAL_XDATA * stack, hal_size_t stack_size, hal
 #define HAL_MAX_TASKS 4
 
 // 内存池大小
-#define HAL_MEM_POOL_SIZE 64
+#define HAL_MEM_POOL_SIZE 128
 
 // 任务栈大小
 #define HAL_STACK_SIZE 32
@@ -245,7 +245,7 @@ STM32 与 8051 架构差异较大，需要额外工作：
 |------|-------|
 | 修改 SP 寄存器 | PendSV 异常处理 |
 | 8 位栈指针 | MSP/PSP 双栈指针 |
-| 简单寄存器保存 (ACC, B, PSW, DPL, DPH, R0-R7) | 完整寄存器栈帧 (R0-R3, R12, LR, PC, xPSR) |
+| 共享 IDATA + XDATA 快照切换 (16B 初始帧，bank 0) | 完整寄存器栈帧 (R0-R3, R12, LR, PC, xPSR + R4-R11，68B 初始帧) |
 | `hal_context_save()` 使用 `__naked` 内联汇编 | 使用 `__attribute__((naked))` 或纯汇编 |
 | RETI 返回任务 | 异常返回 (BX LR with EXC_RETURN) |
 

@@ -4,16 +4,19 @@
 
 ## 1. 已完成验证（无需物理硬件）
 
-- **Host 单元测试（ASAN/UBSAN）**：`scripts/run_host_tests.sh`（默认、`WAIT_QUEUE=0/STATIC_TASK=0/STACK_CANARY=0`、`HAL_USE_TIMER_DAEMON=1`、`HAL_USE_ASSERT=1/HAL_USE_TASK_STATS=1`）。
-- **Host 耐久压测**：`scripts/run_soak_test.sh`（50,000 ticks、32-bit tick 回绕、PI 继承/恢复、IPC 读写、软件定时器 daemon 精确触发、1000 次堆分配释放零泄漏）。
-- **SDCC 8051 编译与体积门禁**：`scripts/check_sdcc_size.sh`（STC89C52RC，`8051_standard`: `6238 / 8192 B` Flash、`208 / 256 B` XRAM；`8051_stc89_prod` 纯静态量产配置: `2639 / 8192 B` Flash、`184 / 256 B` XRAM，含 3×48B 静态栈、真实 `WDT_CONTR` 与 `Idle Sleep`）。
+- **Host 单元/集成测试（ASAN/UBSAN）**：`scripts/run_host_tests.sh`（默认 137 用例/667 断言；`WAIT_QUEUE=0/STATIC_TASK=0/STACK_CANARY=0` 裁剪；`HAL_USE_TIMER_DAEMON=1` 138 用例/681 断言）。注意 Host `context_host.c` 仅模拟调度/栈帧，不等价于真实 8051 指令与寄存器切换。
+- **Host 耐久压测**：`scripts/run_soak_test.sh`（50,000 ticks、32-bit tick 回绕、PI 继承/恢复、IPC 读写、软件定时器 daemon 精确触发、1000 次堆分配释放零泄漏；同时启用 `HAL_USE_ASSERT=1/HAL_USE_TASK_STATS=1` 并运行 ASAN/UBSAN）。
+- **SDCC 8051 编译与体积门禁**：`scripts/check_sdcc_size.sh`（STC89C52RC，`8051_standard`: `6446 / 8192 B` Flash、`207 / 256 B` XRAM；`8051_stc89_prod` 纯静态量产配置: `2751 / 3584 B` Flash、`184 / 224 B` XRAM，含 3×48B 静态栈、真实 `WDT_CONTR` 与 `Idle Sleep`）。若 PATH 中存在 `s51`（CI 安装 `sdcc-ucsim`），脚本会对 `8051_standard` 固件运行 uCsim 冒烟（加载固件、SP/Timer0/有效代码/端口输出 5 项，允许非致命警告）。
 - **ARM Cortex-M3 / M4F & 6 个示例编译门禁**：`scripts/check_stm32_build.sh`（`arm-none-eabi-gcc -Os -Wall -Wextra -Werror`，启用 `BASEPRI=1`、`NEWLIB_REENT=1`、`TIMER_DAEMON=1`、`ASSERT/TASK_STATS/HARDFAULT_HOOK=1`）。
-- **Pulse 模拟器验证**：
-  - `stc89c52rc`（`8051_stc89_prod`）：
-    - 正常运行（2M 周期）：3 个静态任务（48B 栈）+ `WDT_CONTR`（`0x25`）三任务心跳聚合喂狗 + `Idle Sleep`，无复位且 1:2:3 延时比例准确（`P1=0x6C`, `P2=0x36`, `P3=0x24`, `P0=0x24`）。
-    - WDT 故障注入（100k 周期）：单任务停止心跳死循环后触发真实硬件看门狗复位，重启后 `hal_wdt_was_reset()` 命中（`WDT_CONTR=0x80`）。
-    - 高优先级中断嵌套压测（1.5M 周期，`PT1=1` Timer1 抢占低优先级 Timer0 切栈）：`timer0_isr` 切栈期关中断 + `setb ea; reti` 原子退出，3 个任务栈金丝雀全完好（`P3=0xF0`）。
-  - `stm32f103c8t6`（`BASEPRI=1`、`WAIT_QUEUE=1`、`STATIC_TASK=1`、`TIMER_DAEMON=1`）：验证最高优先级启动与定时器 daemon 延迟分发。
+
+### 未纳入仓库自动化的历史声明
+
+以下结果在仓库中没有对应的 Pulse 工程/脚本或可复现日志，**未在仓库内可复现，不计入已完成自动化验证**：
+
+- 声称的 Pulse 模拟器 `stc89c52rc` 2M 周期任务比例观察、100k 周期 WDT 故障注入复位、`PT1=1` 高优先级中断嵌套压测结果；
+- 声称的 Pulse 模拟器 `stm32f103c8t6` 最高优先级启动与定时器 daemon 延迟分发结果。
+
+需在真实板卡执行下方清单，或补充可复现的模拟器工程与日志后再签收。
 
 ## 2. 待执行真机验证（量产前必须完成）
 

@@ -55,11 +55,11 @@ hal_task_id_t task_create(
 
 | 参数 | 说明 |
 |------|------|
-| task_func | 任务函数指针 |
-| priority | 优先级 (HAL_PRIORITY_HIGH=1, HAL_PRIORITY_NORMAL=2, HAL_PRIORITY_LOW=3, HAL_PRIORITY_IDLE=4) |
-| stack_size | 栈大小 (字节) |
+| task_func | 任务函数指针（不可为 NULL） |
+| priority | 优先级，必须在 `[HAL_PRIORITY_HIGHEST, HAL_PRIORITY_IDLE]` 内 (0~4；数值越小越高：HIGHEST=0, HIGH=1, NORMAL=2, LOW=3, IDLE=4) |
+| stack_size | 栈大小 (字节)，须容纳平台上下文帧（SDCC 8051 16B，Host 13B，STM32 至少 68B 且满足 8B 对齐） |
 
-**返回值:** 任务 ID (0~MAX_TASKS-1)，失败返回 HAL_TASK_ID_INVALID
+**返回值:** 任务 ID (0~MAX_TASKS-1)，失败返回 HAL_TASK_ID_INVALID。无效函数/优先级、栈过小、`hal_context_init_stack_slot()` 失败、任务表已满或内存分配失败均返回失败，且不占用槽位/不泄漏已分配栈（动态创建失败会归还内存）。
 
 ### task_suspend
 
@@ -75,6 +75,7 @@ void task_suspend(hal_task_id_t task_id);
 
 **注意事项:**
 - 如果挂起的是当前正在运行的任务，会自动触发上下文切换
+- 挂起等待中的任务会注销其互斥锁等待登记（清理 `wait_mtx`、`wait_count` 并重算优先级继承），移除对应 IPC 等待字段
 - 挂起已删除的任务无效果
 
 ### task_resume
@@ -92,7 +93,8 @@ void task_resume(hal_task_id_t task_id);
 **注意事项:**
 - 仅对 SUSPENDED 状态的任务有效
 - 恢复后任务的时间片计数器重置为 `HAL_TIME_SLICE`
-- 不会立即触发调度，需等待下一次 tick ISR
+- 清除遗留的事件/队列等待字段，并注销互斥锁等待登记、重算持有者优先级继承
+- 不会立即触发调度，需等待下一次 tick ISR/抢占
 
 ### task_delete
 
@@ -141,9 +143,12 @@ void task_yield(void);
 **返回值:** 无
 
 **使用场景:**
-- 协作式放权，允许其他同优先级或更高优先级任务运行
+- 协作式主动放权：将当前 RUNNING 任务置为 READY，立即切换到其他就绪任务（包括相同优先级）
+- 即使 `HAL_TIME_SLICE=0` 或当前时间片未到期，也可切换到同优先级 READY 任务
 - 在长循环中调用以避免独占 CPU
 - 挂起/删除自身任务后触发上下文切换
+
+**注意:** 必须在临界区外调用；8051 端口使用单全局 `hal_yield_ea`，临界区内调用会被 `HAL_ASSERT` 捕获。
 
 ### task_create_static
 
@@ -158,7 +163,7 @@ hal_task_id_t task_create_static(
 
 使用调用方提供的静态栈缓冲区创建任务（零动态内存分配，避免堆碎片）。需启用 `HAL_USE_STATIC_TASK`（8051 默认 `0`，其他平台默认 `1`）。
 
-**返回值:** 成功返回任务 ID，失败返回 `HAL_TASK_ID_INVALID`。
+**返回值:** 成功返回任务 ID，失败返回 `HAL_TASK_ID_INVALID`。校验函数/优先级范围/栈缓冲区/大小，且 `hal_context_init_stack_slot()` 必须返回 `HAL_OK`；失败不占用槽位。
 
 ### task_set_priority
 
@@ -174,9 +179,9 @@ hal_priority_t task_set_priority(
 | 参数 | 说明 |
 |------|------|
 | task_id | 目标任务 ID (0~MAX_TASKS-1) |
-| priority | 新优先级值 (数值越小优先级越高) |
+| priority | 新优先级值，必须在 `[HAL_PRIORITY_HIGHEST, HAL_PRIORITY_IDLE]` 内 (0~4，数值越小优先级越高) |
 
-**返回值:** 任务的旧优先级值。如果任务 ID 无效，返回 `HAL_PRIORITY_IDLE`。
+**返回值:** 任务的旧优先级值。任务 ID 无效时返回 `HAL_PRIORITY_IDLE`；优先级越界时不修改任务并返回旧优先级。
 
 **使用场景:**
 - 动态调整任务优先级以适应不同运行阶段
@@ -186,7 +191,7 @@ hal_priority_t task_set_priority(
 **注意事项:**
 - 修改优先级后不会立即触发调度，需等待下一次 tick ISR 或调用 `task_yield()`
 - 如果新优先级高于当前运行任务，将在下一个 tick 触发抢占
-- 无效任务 ID (超出范围或已删除) 不会修改任何状态，直接返回 `HAL_PRIORITY_IDLE`
+- 无效任务 ID (超出范围或已删除) 或越界优先级不会修改任何状态；前者返回 `HAL_PRIORITY_IDLE`，后者返回当前旧优先级
 
 **示例:**
 ```c
@@ -211,9 +216,10 @@ void scheduler(void);
 **返回值:** 无
 
 **注意事项:**
-- 通常由 Timer0 ISR 中的 `hal_context_switch()` 自动调用
+- 通常由 Timer ISR 中的切换路径自动调用
 - 应用层一般不需要直接调用
-- 调度器实现时间片轮转算法，同优先级任务在时间片耗尽时轮转
+- 优先选择最高优先级 READY 任务；`HAL_TIME_SLICE>0` 时当前任务时间片耗尽后轮转到同优先级 READY 任务
+- `HAL_TIME_SLICE=0` 时 tick 调度不主动轮转同优先级；显式 `task_yield()` 仍会将当前 RUNNING 任务置 READY 并触发同级切换
 
 ### start_rtos
 
@@ -238,8 +244,9 @@ void start_rtos(void);
 上下文切换函数位于 HAL 层，由内核和定时器中断自动调用，通常不需要应用层直接调用。
 
 **实现文件:**
-- 8051: `src/hal/context_sdcc_8051.c`
-- STM32: `src/hal/context_stm32.c`
+- 8051: `src/hal/context_sdcc_8051.c`（共享 IDATA 工作栈 + XDATA 快照交换，16B 升序初始帧；Keil/IAR 端口为 Experimental）
+- STM32: `src/hal/context_stm32.c`（PendSV，17 words / 68B 初始帧）
+- Host: `test/context_host.c`（仅测试桩：`hal_context_switch()` 直接调用 `scheduler()`，不切换真实寄存器）
 
 ### hal_context_save
 
@@ -247,9 +254,7 @@ void start_rtos(void);
 void hal_context_save(void);
 ```
 
-保存当前任务的寄存器到栈。在中断上下文中调用，压栈 ACC, B, PSW, DPL, DPH, R0-R7。
-
-**注意:** 此函数使用 `__naked` 属性，不包含函数入口/退出代码。
+兼容/保存入口。SDCC 8051 的实际寄存器保存内联在 naked 切换汇编中（压入 ACC、B、PSW、DPL、DPH、R0-R7、BP），本接口为空；STM32 由 PendSV 硬件/异常入口保存，Host 为空操作。
 
 ### hal_context_restore
 
@@ -257,9 +262,7 @@ void hal_context_save(void);
 void hal_context_restore(void);
 ```
 
-从栈恢复下一任务的寄存器。弹出 R7-R0, DPH, DPL, PSW, B, ACC。
-
-**注意:** 此函数使用 `__naked` 属性，返回时直接跳转到恢复的 PC。
+兼容/恢复入口，语义与 `hal_context_save()` 对应（8051 在切换/返回路径恢复寄存器，STM32/Host 不在此接口操作）。
 
 ### hal_context_switch
 
@@ -267,11 +270,10 @@ void hal_context_restore(void);
 void hal_context_switch(void);
 ```
 
-完整的上下文切换流程：
-1. 保存当前栈指针到当前任务的 TCB
-2. 调用 `scheduler()` 选择下一任务
-3. 加载下一任务的栈指针到 SP
-4. 调用 `hal_context_restore()` 恢复下一任务上下文
+触发完整上下文切换：
+- SDCC 8051：保存当前 IDATA 栈切片到任务 XDATA `stack_base`，调用 `scheduler()`，再拷回下一任务切片并恢复寄存器。
+- STM32：触发 PendSV；切换时校验 PSP 位于任务栈 `[stack_base, stack_base + stack_size)` 内，越界调用栈溢出 hook/回退。
+- Host：直接调用 `scheduler()` 更新任务状态与 `current_task`。
 
 ### hal_context_init_stack
 
@@ -283,13 +285,18 @@ void hal_context_init_stack(
 );
 ```
 
-初始化任务栈帧，设置返回地址为 `task_func`。在 `task_create()` 中调用。
+兼容包装，初始化任务栈帧并设置返回地址为 `task_func`；新的按槽位接口为：
 
-| 参数 | 说明 |
-|------|------|
-| stack | 任务栈缓冲区起始地址 |
-| stack_size | 栈缓冲区大小 (字节) |
-| task_func | 任务函数入口地址 |
+```c
+hal_status_t hal_context_init_stack_slot(
+    hal_task_id_t slot,
+    hal_u8 HAL_XDATA * stack,
+    hal_size_t stack_size,
+    hal_func_ptr_t task_func
+);
+```
+
+校验槽位、非空缓冲区、栈大小和平台帧布局（STM32 同时校验 8B 对齐后仍能容纳 68B 帧），成功返回 `HAL_OK`，参数/空间不足返回 `HAL_INVALID_PARAM`。`task_create()` / `task_create_static()` 会在该接口失败时中止创建并回收已分配内存。
 
 ---
 
@@ -876,7 +883,7 @@ void sw_timer_start(hal_u8 timer_id);
 void sw_timer_stop(hal_u8 timer_id);
 ```
 
-停止指定定时器，状态变为 EXPIRED。
+停止指定定时器，状态变为 EXPIRED（未使用槽位保持 UNUSED）。启用 daemon 模式时同时清零该槽位的 `pending_count`，避免已到期但尚未分发的回调在停止后继续执行。
 
 | 参数 | 说明 |
 |------|------|
@@ -938,8 +945,9 @@ void sw_timer_process(void);
 
 **注意事项:**
 - 递减运行中定时器的剩余时间
-- 到期时执行回调函数
-- 周期定时器到期后自动重置剩余时间
+- 非 daemon 模式：到期直接在 tick ISR 中调用回调函数，回调必须短小且不得阻塞；周期定时器到期后自动重置剩余时间
+- daemon 模式（`HAL_USE_TIMER_DAEMON=1`）：到期只增加 `pending_count` 并唤醒 daemon 任务，由 `sw_timer_dispatch_pending()` 在任务上下文调用回调
+- 周期/单次定时器停止时清空待分发计数
 
 ---
 
@@ -1016,14 +1024,15 @@ hal_u8 get_num_tasks(void);
 
 - `HAL_USE_WAIT_QUEUE`：事件驱动 IPC 等待队列（8051 默认 `0`，其他平台默认 `1`）
 - `HAL_USE_STATIC_TASK`：静态栈任务创建 API（8051 默认 `0`，其他平台默认 `1`）
-- `HAL_USE_TIMER_DAEMON`：软件定时器守护任务（默认 `0`；设为 `1` 时回调不在 Tick ISR 中直接执行）
+- `HAL_USE_SOFTWARE_TIMER` / `HAL_USE_TIMER_DAEMON`：软件定时器及其 daemon 延迟分发（`HAL_USE_TIMER_DAEMON` 默认 `0`；设为 `1` 时回调不在 Tick ISR 中直接执行，提供 `sw_timer_start_daemon()`、`sw_timer_dispatch_pending()`、`sw_timer_get_daemon_id()`）
+- `HAL_TIMER_DAEMON_STACK_SIZE`：daemon 任务栈大小；8051/Keil/IAR 默认 `96` 字节（16B 上下文帧 + 调用栈余量），其他平台默认 `256` 字节
+- `HAL_TIMER_DAEMON_PRIORITY`：daemon 任务优先级，默认 `HAL_PRIORITY_HIGH`
 - `HAL_USE_ASSERT`：启用 `HAL_ASSERT(expr)` 与弱符号 `hal_assert_failed()`（默认 `0`）
 - `HAL_USE_TASK_STATS`：启用 `task_get_switch_count()` 与 `kernel_get_total_switches()`（默认 `0`）
 - `HAL_USE_HARDFAULT_HOOK`：启用 STM32 可选弱符号 `HardFault_Handler` 诊断钩子（默认 `0`）
 - `HAL_USE_BASEPRI`：STM32 使用 `basepri_max` 临界区模式（默认 `0` 兼容无 `__NVIC_PRIO_BITS` 环境）
 - `HAL_USE_NEWLIB_REENT`：STM32 启用每任务 `_impure_ptr` 重入状态切换（默认关闭）
 - `HAL_USE_CUSTOM_STACK_HOOK`：8051 栈溢出时调用外部 `hal_stack_overflow_hook()`（返回后仍原地 trap）
-- `HAL_USE_TIMER_DAEMON`：软件定时器回调延迟到独立 daemon 任务上下文执行（默认 `0`；启用后提供 `sw_timer_start_daemon()`、`sw_timer_dispatch_pending()`、`sw_timer_get_daemon_id()`）
 
 ### HAL 状态码
 

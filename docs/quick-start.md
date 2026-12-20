@@ -60,18 +60,19 @@ bash scripts/verify_task_switch.sh
 bash scripts/run_host_tests.sh
 ```
 
-测试覆盖 8 个模块、40 个用例、151 个断言:
+默认配置覆盖 116 个单元测试用例与 22 个集成测试用例（`Test 19` daemon 条件编译）：默认运行 137 个用例 / 667 个断言，启用 `HAL_USE_TIMER_DAEMON=1` 为 138 个用例 / 681 个断言。
 
-| 模块 | 用例数 | 测试内容 |
-|------|--------|----------|
-| Memory | 7 | 分配/释放/碎片/耗尽 |
-| Kernel | 8 | 创建/删除/挂起/恢复/调度/优先级 |
-| Timer | 3 | 节拍计数/延时唤醒 |
-| Mutex | 4 | 基础锁/优先级继承 |
-| Semaphore | 3 | 计数/耗尽/最大值 |
-| Event | 4 | 置位清除/WAIT ANY/WAIT ALL |
-| Queue | 5 | FIFO/回绕/满条件 |
-| Software Timer | 8 | 单次/周期/多定时器 |
+| 模块 | 测试内容 |
+|------|----------|
+| Memory | 分配/释放/碎片/耗尽/合并 |
+| Kernel | 创建/删除/挂起/恢复/调度/优先级校验 |
+| Timer | 节拍计数/延时唤醒 |
+| Mutex | 基础锁/优先级继承/多锁遍历/超时与挂起清理 |
+| Semaphore | 计数/耗尽/最大值 |
+| Event | 置位清除/WAIT ANY/WAIT ALL |
+| Queue | FIFO/回绕/满条件 |
+| Software Timer | 单次/周期/多定时器/daemon 延迟分发 |
+| Integration | 多任务调度/事件驱动/IPC/栈校验/回归护栏 |
 
 **工作原理:** 通过 `hal_host.h` 提供硬件 stub 实现，`host_test_tick()` 模拟系统节拍，`hal_context_switch()` 直接调用调度器。所有 RTOS 模块逻辑在 x86 上完全可测试。
 
@@ -110,7 +111,7 @@ void main(void) {
 #define STACK_SIZE 32
 
 // 全局资源
-hal_u8 HAL_XDATA memory_pool[64];
+hal_u8 HAL_XDATA memory_pool[128];
 hal_u8 HAL_XDATA queue_buffer[4];
 queue_t HAL_XDATA msg_queue;
 semaphore_t HAL_XDATA data_sem;
@@ -168,46 +169,11 @@ void main(void) {
 
 ## 内存布局
 
-```
-+-------------------+ 0x0000 (xdata)
-|   内存池 (64B)     |   mem_pool
-+-------------------+
-| 任务1 栈 (32B)     |   task1_stack
-+-------------------+
-| 任务2 栈 (32B)     |   task2_stack
-+-------------------+
-| 任务3 栈 (32B)     |   task3_stack
-+-------------------+
-| 任务4 栈 (32B)     |   task4_stack
-+-------------------+
-| 消息队列缓冲 (4B)  |   queue_buffer
-+-------------------+
-|      空闲          |
-+-------------------+ 0x0200 (xdata end)
-```
-
-## xdata 使用统计
-
-| 项目 | 大小 |
-|------|------|
-| task_table (4 × 15B) | 60B |
-| memory_pool | 64B |
-| queue_buffer | 4B |
-| 任务栈 (4 × 32B) | 128B |
-| 全局变量 | ~10B |
-| **合计** | **~266B / 512B** |
+8051 使用 XDATA 保存任务栈帧，任务运行期间共用 IDATA 工作栈并在切换时快照/恢复。`8051_standard` 默认 `HAL_MEM_POOL_SIZE=128`；考虑分配器块头、对齐与栈帧开销，最多容纳 3 个 32B 动态任务栈，因此 `src/main.c` 创建 3 个任务。需要第 4 个动态任务时应扩大内存池（必要时外扩 XRAM）或改用静态栈配置。
 
 ## Flash 使用统计
 
-| 项目 | 大小 |
-|------|------|
-| RTOS 核心 (kernel, timer, memory) | ~3KB |
-| HAL (context_sdcc_8051 + headers) | ~1.5KB |
-| Mutex (优先级继承) | ~0.5KB |
-| 应用代码 (main.c) | ~0.5KB |
-| **合计** | **~5.5KB / 8KB (67.8%)** |
-
-> **注意:** Queue/Event/Semaphore/Software Timer 模块因 Flash 限制默认在 `platformio.ini` 中排除。可通过修改 `hal_config.h` 中的功能开关和 `platformio.ini` 的 `build_src_filter` 按需启用。
+`8051_standard` 实测约占 6.3KB Flash（`scripts/check_sdcc_size.sh`：6446/8192B，XRAM 207/256B；PlatformIO 构建约为 6812/8192B）。启用可选模块前请用该脚本核对 Flash/XRAM 预算。
 
 ## 配置系统
 
@@ -269,9 +235,9 @@ GrainRTOS 提供基于 `dialog` 的 TUI 配置工具，支持按平台和场景�
 #define HAL_FOSC          11059200UL   // 系统时钟 (Hz)
 #define HAL_TICK_HZ       100          // 系统节拍频率 (Hz)
 #define HAL_MAX_TASKS     4            // 最大任务数
-#define HAL_MEM_POOL_SIZE 64           // 内存池大小
+#define HAL_MEM_POOL_SIZE 128          // 内存池大小
 #define HAL_STACK_SIZE    32           // 任务栈大小
-#define HAL_TIME_SLICE    5            // 时间片长度 (ticks)，0=禁用
+#define HAL_TIME_SLICE    0            // 时间片长度 (ticks)，0=禁用 tick 时间片
 
 // 功能开关 (按需启用以节省 Flash)
 #define HAL_USE_QUEUE           0      // 消息队列
