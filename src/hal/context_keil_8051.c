@@ -4,6 +4,7 @@
 
 /* ============================================================
  * Context Switch Runtime for 8051 (Keil C51) — XDATA-Backed Stack Swapping
+ * STATUS: EXPERIMENTAL — untested on commercial Keil C51/A51 toolchain.
  * ============================================================
  * Paired with assembly entry points in src/hal/port_keil_8051.a51:
  *   - hal_context_switch()

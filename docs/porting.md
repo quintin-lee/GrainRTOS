@@ -271,7 +271,9 @@ void PendSV_Handler(void) __attribute__((naked)) {
 }
 ```
 
-### Keil C51 移植
+### Keil C51 移植（Experimental）
+
+> **状态：Experimental / 未在商业 Keil C51/A51 工具链上验证。** 当前仅通过 mock 头文件完成了 C 语法与汇编配对检查，切勿直接用于量产，需先在真实 Keil 环境完成汇编、链接与仿真测试。
 
 Keil 与 SDCC 语法略有不同：
 
@@ -321,7 +323,9 @@ void hal_context_save(void) {
 7. 16 位栈指针已拆为端序无关的 `HAL_NEXT_XPTR_LO` / `HAL_NEXT_XPTR_HI`（兼容 Keil 大端整数）
 8. 注意：当前 Linux 验证环境未安装商业 Keil C51/A51，需在 Keil 工具链上完成最终汇编、链接 map 核对（无参函数大写符号名）与仿真验证
 
-### IAR 8051 移植
+### IAR 8051 移植（Experimental）
+
+> **状态：Experimental / 未在商业 IAR EW8051/A8051 工具链上验证。** 当前仅通过 mock 头文件完成了 C 语法与汇编配对检查，切勿直接用于量产，需先在真实 IAR 环境完成汇编、链接与仿真测试。
 
 IAR Embedded Workbench for 8051 使用独立的 A8051 汇编模块 `src/hal/port_iar_8051.s51` 与 C 运行时 `src/hal/context_iar_8051.c`（15 字节升序栈帧：2B PC + 13 个寄存器，不含 SDCC `_bp`）。
 

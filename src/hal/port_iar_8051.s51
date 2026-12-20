@@ -1,5 +1,6 @@
 ; ============================================================
 ; GrainRTOS Port for 8051 (IAR Embedded Workbench / A8051)
+; STATUS: EXPERIMENTAL — untested on commercial IAR EW8051/A8051 toolchain.
 ; ============================================================
 ; Real XDATA-backed stack-swapping context switch & Timer0 ISR.
 ;

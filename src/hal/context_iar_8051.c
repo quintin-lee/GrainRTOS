@@ -4,6 +4,7 @@
 
 /* ============================================================
  * Context Switch Runtime for 8051 (IAR) — XDATA-Backed Stack Swapping
+ * STATUS: EXPERIMENTAL — untested on commercial IAR EW8051/A8051 toolchain.
  * ============================================================
  * Paired with assembly entry points in src/hal/port_iar_8051.s51:
  *   - hal_context_switch()

@@ -21,7 +21,7 @@
 | 超时支持 | 队列/事件/信号量/互斥量均支持超时等待 |
 | 内存管理 | **首次适配动态分配器 (First-Fit，支持对齐、越界与双释放保护)** |
 | 栈保护 | **Canary 检测 (软件，通过 `HAL_USE_STACK_CANARY` 控制)** |
-| Flash 占用 | ~7.9KB (8076/8192B，STC89C52RC，`8051_standard` 配置；XRAM 228/256B) |
+| Flash 占用 | ~6.2KB (6383/8192B，STC89C52RC，`8051_standard` 配置；XRAM 228/256B) |
 | HAL 层 | 支持多平台 (8051 SDCC/Keil/IAR, STM32 Cortex-M, Host x86) |
 | 测试 | **Host-based 单元测试 (x86/Linux, 134 用例, 628 断言，ASAN/UBSAN 通过)** |
 
@@ -218,10 +218,10 @@ void task1(void) {
 
 | 平台 | 编译器 | 架构 | 上下文切换 | 状态 |
 |------|--------|------|-----------|------|
-| STC89C52RC | SDCC | 8051 | Timer0 ISR | ✅ 已实现 |
-| STC89C52RC | Keil C51 | 8051 | Timer0 ISR | ✅ 模板已提供 |
-| STC89C52RC | IAR 8051 | 8051 | Timer0 ISR | ✅ 已实现 |
-| STM32F103 | ARM GCC | Cortex-M | PendSV | ✅ 已实现 |
+| STC89C52RC | SDCC | 8051 | Timer0 ISR | ✅ 已验证（模拟器） |
+| STC89C52RC | Keil C51 | 8051 | Timer0 ISR | 🧪 Experimental（未在商业编译器验证） |
+| STC89C52RC | IAR 8051 | 8051 | Timer0 ISR | 🧪 Experimental（未在商业编译器验证） |
+| STM32F103 / F407 | ARM GCC | Cortex-M3 / M4F | PendSV | ✅ 已编译验证（F103 已过模拟器，待真机） |
 | Host (x86) | GCC | x86_64 | N/A | ✅ 测试用 |
 
 ## 配置

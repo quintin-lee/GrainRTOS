@@ -1,5 +1,6 @@
 ; ============================================================
 ; GrainRTOS Port for 8051 (Keil C51 / A51 Assembler)
+; STATUS: EXPERIMENTAL — untested on commercial Keil C51/A51 toolchain.
 ; ============================================================
 ; Real XDATA-backed stack-swapping context switch & Timer0 ISR.
 ;
