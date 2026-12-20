@@ -33,7 +33,7 @@
 #if defined(STM32F103xB) || defined(STM32F407xx) || defined(__ARMCC_VERSION) || defined(HOST_TEST)
 #include <stdint.h>
 #define HAL_MEM_ALIGN ((hal_size_t)(sizeof(hal_ptr_t) > 8U ? sizeof(hal_ptr_t) : 8U))
-#define MEM_ALIGN_UP(n) (((n) + (HAL_MEM_ALIGN - 1U)) & ~(HAL_MEM_ALIGN - 1U))
+#define MEM_ALIGN_UP(n) ((hal_size_t)(((n) + (HAL_MEM_ALIGN - 1U)) & ~(HAL_MEM_ALIGN - 1U)))
 #else
 #define MEM_ALIGN_UP(n) (n)
 #endif
@@ -94,7 +94,7 @@ void mem_init(hal_u8 HAL_XDATA * mem_pool, hal_size_t size) {
 
     /* 创建初始空闲块，覆盖整个内存池 */
     first_block = (mem_block_t HAL_XDATA *)mem_pool;
-    first_block->size = size - MEM_HEADER_SIZE;
+    first_block->size = (hal_size_t)(size - MEM_HEADER_SIZE);
     first_block->is_free = 1;
     first_block->next = (mem_block_t HAL_XDATA *)HAL_NULL;
     hal_exit_critical();
@@ -137,7 +137,7 @@ hal_ptr_t mem_alloc(hal_size_t size) {
             if (block->size > MEM_HEADER_SIZE &&
                 block->size - MEM_HEADER_SIZE > aligned_size) {
                 new_block = (mem_block_t HAL_XDATA *)((hal_u8 HAL_XDATA *)block + MEM_HEADER_SIZE + aligned_size);
-                new_block->size = block->size - aligned_size - MEM_HEADER_SIZE;
+                new_block->size = (hal_size_t)(block->size - aligned_size - MEM_HEADER_SIZE);
                 new_block->is_free = 1;
                 new_block->next = block->next;
                 block->size = aligned_size;
@@ -208,13 +208,13 @@ void mem_free(hal_ptr_t ptr) {
 
     /* 如果后一个块也是空闲的，合并 */
     if (block->next != (mem_block_t HAL_XDATA *)HAL_NULL && block->next->is_free) {
-        block->size += MEM_HEADER_SIZE + block->next->size;
+        block->size = (hal_size_t)(block->size + MEM_HEADER_SIZE + block->next->size);
         block->next = block->next->next;
     }
 
     /* 如果前一个块也是空闲的，合并 */
     if (prev != (mem_block_t HAL_XDATA *)HAL_NULL && prev->is_free) {
-        prev->size += MEM_HEADER_SIZE + block->size;
+        prev->size = (hal_size_t)(prev->size + MEM_HEADER_SIZE + block->size);
         prev->next = block->next;
     }
     hal_exit_critical();

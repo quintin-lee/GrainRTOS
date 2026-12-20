@@ -213,6 +213,22 @@ void host_test_set_acc(hal_u8 value);
 hal_u8 host_test_get_acc(void);
 
 /**
+ * @brief 获取任务的模拟栈指针
+ *
+ * @param task_id 任务 ID
+ * @return 任务 TCB 中记录的栈指针（无效 ID 返回 NULL）
+ */
+const hal_u8 * host_test_get_stack_ptr(hal_task_id_t task_id);
+
+/**
+ * @brief 获取任务的模拟栈基址
+ *
+ * @param task_id 任务 ID
+ * @return 任务 TCB 中记录的栈基址（无效 ID 返回 NULL）
+ */
+const hal_u8 * host_test_get_stack_base(hal_task_id_t task_id);
+
+/**
  * @brief 验证上下文帧完整性
  *
  * @param task_id 任务 ID

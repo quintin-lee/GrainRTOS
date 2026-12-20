@@ -18,6 +18,14 @@ jobs:
           bash -n scripts/*.sh
           bash scripts/check_8051_context_order.sh
 
+      - name: Install cppcheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cppcheck
+
+      - name: Run static analysis and strict compiler warnings
+        run: bash scripts/check_static_analysis.sh
+
       - name: Run host unit tests (default + ASAN/UBSAN)
         env:
           HOST_SANITIZE: "1"

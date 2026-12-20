@@ -48,35 +48,35 @@
 #define GPIO_PIN_SET(port, pin, state) \
     do { \
         if (state) { \
-            (port) |= (1 << (pin)); \
+            (port) |= (hal_u8)(1U << (pin)); \
         } else { \
-            (port) &= ~(1 << (pin)); \
+            (port) &= (hal_u8)~(hal_u8)(1U << (pin)); \
         } \
     } while(0)
 
 // Read a single pin from a port
 // Usage: hal_u8 val = GPIO_PIN_GET(P1, 3);
 #define GPIO_PIN_GET(port, pin) \
-    (((port) >> (pin)) & 1)
+    ((hal_u8)(((port) >> (pin)) & 1U))
 
 // Toggle a single pin on a port
 // Usage: GPIO_PIN_TOGGLE(P1, 3);
 #define GPIO_PIN_TOGGLE(port, pin) \
     do { \
-        (port) ^= (1 << (pin)); \
+        (port) ^= (hal_u8)(1U << (pin)); \
     } while(0)
 
 // Set entire port value
 // Usage: GPIO_PORT_SET(P1, 0xFF);
 #define GPIO_PORT_SET(port, value) \
     do { \
-        (port) = (value); \
+        (port) = (hal_u8)(value); \
     } while(0)
 
 // Read entire port value
 // Usage: hal_u8 val = GPIO_PORT_GET(P1);
 #define GPIO_PORT_GET(port) \
-    (port)
+    ((hal_u8)(port))
 
 // ============================================================
 // Bit Mask Helpers
@@ -84,14 +84,15 @@
 
 // Create a bit mask for a pin
 #ifndef GPIO_PIN_MASK
-#define GPIO_PIN_MASK(pin)    ((hal_u8)(1 << (pin)))
+#define GPIO_PIN_MASK(pin)    ((hal_u8)(1U << (pin)))
 #endif
 
 // Set multiple pins at once using a mask
 // Usage: GPIO_PINS_SET(P1, GPIO_PIN_MASK(0) | GPIO_PIN_MASK(2), 0xFF);
 #define GPIO_PINS_SET(port, mask, value) \
     do { \
-        (port) = ((port) & ~(mask)) | ((value) & (mask)); \
+        (port) = (hal_u8)(((hal_u8)(port) & (hal_u8)~(hal_u8)(mask)) | \
+                          ((hal_u8)(value) & (hal_u8)(mask))); \
     } while(0)
 
 // ============================================================
@@ -134,20 +135,20 @@
 // Set pin state (inline function alternative to macro)
 static inline void gpio_pin_set(volatile hal_u8 * port, hal_u8 pin, hal_u8 state) {
     if (state) {
-        *port |= (1 << pin);
+        *port |= (hal_u8)(1U << pin);
     } else {
-        *port &= ~(1 << pin);
+        *port &= (hal_u8)~(hal_u8)(1U << pin);
     }
 }
 
 // Read pin state
 static inline hal_u8 gpio_pin_get(hal_u8 port, hal_u8 pin) {
-    return (port >> pin) & 1;
+    return (hal_u8)((port >> pin) & 1U);
 }
 
 // Toggle pin
 static inline void gpio_pin_toggle(volatile hal_u8 * port, hal_u8 pin) {
-    *port ^= (1 << pin);
+    *port ^= (hal_u8)(1U << pin);
 }
 
 // Set port
