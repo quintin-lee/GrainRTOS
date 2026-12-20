@@ -1,0 +1,43 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+
+  // 工具输出限流：默认 2000 行 / 50KB，容易灌满上下文
+  "tool_output": {
+    "max_lines": 400,
+    "max_bytes": 16384
+  },
+
+  // 长会话压缩策略
+  "compaction": {
+    "auto": true,
+    "keep": {
+      "tokens": 12000
+    },
+    "buffer": "15%"
+  },
+
+  "permissions": [
+    // 本项目没有 codegraph 索引；隐藏工具和它的 server instructions
+    { "action": "codegraph_*", "resource": "*", "effect": "deny" },
+
+    // 技能裁剪：先全允许，再隐藏与本项目无关的
+    { "action": "skill", "resource": "*", "effect": "allow" },
+    { "action": "skill", "resource": "web*", "effect": "deny" },
+    { "action": "skill", "resource": "doc*", "effect": "deny" },
+    { "action": "skill", "resource": "pdf", "effect": "deny" },
+    { "action": "skill", "resource": "pptx", "effect": "deny" },
+    { "action": "skill", "resource": "xlsx", "effect": "deny" },
+    { "action": "skill", "resource": "artifacts-builder", "effect": "deny" },
+    { "action": "skill", "resource": "algorithmic-art", "effect": "deny" },
+    { "action": "skill", "resource": "frontend-design", "effect": "deny" },
+    { "action": "skill", "resource": "stock-analyzer", "effect": "deny" },
+    { "action": "skill", "resource": "blog-writer", "effect": "deny" },
+    { "action": "skill", "resource": "content-research-writer", "effect": "deny" },
+    { "action": "skill", "resource": "database-schema", "effect": "deny" },
+    { "action": "skill", "resource": "deployment-guide", "effect": "deny" },
+    { "action": "skill", "resource": "mcp-builder", "effect": "deny" },
+    { "action": "skill", "resource": "fullstack-reviewer", "effect": "deny" },
+    { "action": "skill", "resource": "diagnosing-superpowers", "effect": "deny" },
+    { "action": "skill", "resource": "report", "effect": "deny" }
+  ]
+}
