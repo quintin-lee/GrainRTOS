@@ -349,28 +349,35 @@ static void sw_timer_daemon_task(void) {
 }
 
 hal_task_id_t sw_timer_start_daemon(void) {
+    hal_task_id_t id;
+
+    hal_enter_critical();
     if (sw_timer_daemon_id != HAL_TASK_ID_INVALID &&
         (hal_u32)sw_timer_daemon_id < (hal_u32)num_tasks &&
         task_table[sw_timer_daemon_id].state != TASK_DELETED &&
         task_table[sw_timer_daemon_id].task_func == sw_timer_daemon_task) {
-        return sw_timer_daemon_id;
+        id = sw_timer_daemon_id;
+        hal_exit_critical();
+        return id;
     }
 
 #if HAL_USE_STATIC_TASK
-    sw_timer_daemon_id = task_create_static(
+    id = task_create_static(
         sw_timer_daemon_task,
         HAL_TIMER_DAEMON_PRIORITY,
         sw_timer_daemon_stack,
         HAL_TIMER_DAEMON_STACK_SIZE
     );
 #else
-    sw_timer_daemon_id = task_create(
+    id = task_create(
         sw_timer_daemon_task,
         HAL_TIMER_DAEMON_PRIORITY,
         HAL_TIMER_DAEMON_STACK_SIZE
     );
 #endif
-    return sw_timer_daemon_id;
+    sw_timer_daemon_id = id;
+    hal_exit_critical();
+    return id;
 }
 
 hal_task_id_t sw_timer_get_daemon_id(void) {

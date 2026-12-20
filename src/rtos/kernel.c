@@ -692,9 +692,17 @@ hal_u32 kernel_get_total_switches(void) {
 void start_rtos(void) {
     if (num_tasks == 0) return;
 
+    /* Create software timer daemon BEFORE enabling the tick timer or setting
+     * rtos_running so an early tick IRQ cannot preempt before sw_timer_daemon_id
+     * is published (which would leave it invalid and strand a frame on MSP). */
+#if HAL_USE_SOFTWARE_TIMER && HAL_USE_TIMER_DAEMON
+    (void)sw_timer_start_daemon();
+#endif
+
     /* 初始化系统 tick 定时器（使能抢占式中断） */
 #if defined(__SDCC) || defined(SDCC) || defined(__KEIL__) || defined(__C51__) || defined(__IAR__)
-    /* 8051: 使用 Timer0 与 XDATA 备份栈 */
+    /* 8051: 保持 EA=0（不修改 hal_critical_depth），直至 hal_start_first_task() 执行 setb ea */
+    EA = 0;
 #if defined(__SDCC) || defined(SDCC)
     extern void hal_sdcc_capture_stack_base(void);
     hal_sdcc_capture_stack_base();
@@ -708,15 +716,12 @@ void start_rtos(void) {
     extern void hal_start_first_task(void);
     timer0_init();
 #else
-    /* STM32: 使用 SysTick 与 PendSV */
+    /* STM32: 保持 PRIMASK=1（不修改 hal_critical_depth），直至 hal_stm32_start_first_task() 开中断 */
+    __asm volatile("cpsid i" : : : "memory");
     hal_timer_init();
 #endif
 
     rtos_running = 1;
-
-#if HAL_USE_SOFTWARE_TIMER && HAL_USE_TIMER_DAEMON
-    (void)sw_timer_start_daemon();
-#endif
 
     /* 复用 scheduler() 选择优先级最高的就绪任务作为首个运行任务 */
     scheduler();
