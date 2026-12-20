@@ -145,6 +145,21 @@ void task_yield(void);
 - 在长循环中调用以避免独占 CPU
 - 挂起/删除自身任务后触发上下文切换
 
+### task_create_static
+
+```c
+hal_task_id_t task_create_static(
+    task_func_t task_func,
+    hal_priority_t priority,
+    hal_u8 HAL_XDATA * stack_buf,
+    hal_size_t stack_size
+);
+```
+
+使用调用方提供的静态栈缓冲区创建任务（零动态内存分配，避免堆碎片）。需启用 `HAL_USE_STATIC_TASK`（8051 默认 `0`，其他平台默认 `1`）。
+
+**返回值:** 成功返回任务 ID，失败返回 `HAL_TASK_ID_INVALID`。
+
 ### task_set_priority
 
 ```c
@@ -401,7 +416,7 @@ hal_u8 mem_check_stack_canary(
 );
 ```
 
-检查任务栈 canary 是否完整，检测栈溢出。
+检查任务栈增长末端（Cortex-M/Host 检查底部 `stack[0]`，8051 检查顶部 `stack[stack_size - 1]`）canary 是否完整，检测栈溢出。
 
 | 参数 | 说明 |
 |------|------|
@@ -410,7 +425,18 @@ hal_u8 mem_check_stack_canary(
 
 **返回值:** 1=栈正常，0=检测到溢出
 
-**使用方法:** 定期调用此函数检查任务栈，或在调试时手动检查
+### mem_get_stack_high_water
+
+```c
+hal_size_t mem_get_stack_high_water(
+    hal_u8 HAL_XDATA * stack,
+    hal_size_t stack_size
+);
+```
+
+从栈未增长端起统计连续保持 `0xA5` 的最少剩余可用字节数。需启用 `HAL_USE_STACK_CANARY`。
+
+**返回值:** 剩余可用字节数（`0` 表示已触底或疑似溢出）
 
 ---
 
@@ -754,9 +780,9 @@ hal_u8 mutex_take_timeout(
 );
 ```
 
-尝试获取互斥量，超时则放弃。内部通过轮询方式实现，每次失败后延时 1 tick。
+尝试获取互斥量，超时则放弃。启用 `HAL_USE_WAIT_QUEUE=1` 时通过等待队列事件唤醒；否则按 1 tick 轮询等待。
 
-**返回值:** WAIT_OK (成功) 或 WAIT_TIMEOUT (超时)
+**返回值:** `HAL_OK` (成功) 或 `HAL_TIMEOUT` (超时)
 
 ### mutex_give
 
@@ -978,9 +1004,21 @@ hal_u8 get_num_tasks(void);
 
 | 常量 | 值 | 说明 |
 |------|-----|------|
-| WAIT_OK | HAL_OK | 等待成功 |
-| WAIT_TIMEOUT | HAL_TIMEOUT | 等待超时 |
-| WAIT_DELETED | HAL_NO_DATA | 等待对象被删除 |
+| WAIT_OK | HAL_OK | 等待成功（`event_group_wait_timeout`） |
+| WAIT_TIMEOUT | HAL_TIMEOUT | 等待超时（`event_group_wait_timeout`） |
+
+### Tick 回绕辅助宏
+
+- `HAL_TICKS_SINCE(now, start)`：无符号回绕安全的经过 tick 数计算
+- `HAL_TICK_BEFORE(a, b)`：无符号回绕安全的时间戳先后判断（差值须小于半周期）
+
+### 新增可选配置宏
+
+- `HAL_USE_WAIT_QUEUE`：事件驱动 IPC 等待队列（8051 默认 `0`，其他平台默认 `1`）
+- `HAL_USE_STATIC_TASK`：静态栈任务创建 API（8051 默认 `0`，其他平台默认 `1`）
+- `HAL_USE_BASEPRI`：STM32 使用 `basepri_max` 临界区模式（默认 `0` 兼容无 `__NVIC_PRIO_BITS` 环境）
+- `HAL_USE_NEWLIB_REENT`：STM32 启用每任务 `_impure_ptr` 重入状态切换（默认关闭）
+- `HAL_USE_CUSTOM_STACK_HOOK`：8051 栈溢出时调用外部 `hal_stack_overflow_hook()`（返回后仍原地 trap）
 
 ### HAL 状态码
 

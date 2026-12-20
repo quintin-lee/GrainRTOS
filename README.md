@@ -3,7 +3,7 @@
 [![PlatformIO](https://img.shields.io/badge/PlatformIO-STC89C52RC-blue)](https://platformio.org/)
 [![SDCC](https://img.shields.io/badge/Compiler-SDCC%204.1.0-green)](https://sdcc.sourceforge.net/)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
-[![Tests](https://img.shields.io/badge/Tests-557%2F557%20passing-brightgreen)](scripts/run_host_tests.sh)
+[![Tests](https://img.shields.io/badge/Tests-628%2F628%20passing-brightgreen)](scripts/run_host_tests.sh)
 
 针对 8051 微控制器设计的轻量级**抢占式**实时操作系统，通过 HAL 层支持跨平台移植 (8051/STM32)。
 
@@ -21,9 +21,9 @@
 | 超时支持 | 队列/事件/信号量/互斥量均支持超时等待 |
 | 内存管理 | **首次适配动态分配器 (First-Fit，支持对齐、越界与双释放保护)** |
 | 栈保护 | **Canary 检测 (软件，通过 `HAL_USE_STACK_CANARY` 控制)** |
-| Flash 占用 | ~8.0KB (8146/8192B，STC89C52RC，`8051_standard` 配置；XRAM 205/256B) |
+| Flash 占用 | ~7.9KB (8076/8192B，STC89C52RC，`8051_standard` 配置；XRAM 228/256B) |
 | HAL 层 | 支持多平台 (8051 SDCC/Keil/IAR, STM32 Cortex-M, Host x86) |
-| 测试 | **Host-based 单元测试 (x86/Linux, 54 用例, 557 断言)** |
+| 测试 | **Host-based 单元测试 (x86/Linux, 134 用例, 628 断言，ASAN/UBSAN 通过)** |
 
 ## 快速开始
 
@@ -56,7 +56,7 @@ bash scripts/run_host_tests.sh
 bash scripts/run_host_tests.sh
 ```
 
-测试覆盖 8 个模块、54 个测试用例、557 个断言:
+测试覆盖 8 个模块、134 个测试用例、628 个断言（支持 `HOST_SANITIZE=1` 与 `HOST_TEST_FLAGS` 裁剪组合验证）:
 
 | 模块 | 用例数 | 覆盖内容 |
 |------|--------|----------|
@@ -68,7 +68,7 @@ bash scripts/run_host_tests.sh
 | Event | 4 | 置位清除/WAIT ANY/WAIT ALL/阻塞唤醒 |
 | Queue | 5 | 收发/FIFO/满条件/回绕/空接收 |
 | Software Timer | 8 | 创建/单次/周期/停止重启/删除/多定时器/池限制 |
-| **Integration** | **14** | **任务切换/事件驱动/多任务协作/压力测试** |
+| **Integration** | **18** | **任务切换/事件驱动/多任务协作/PI链式继承/等待队列/静态任务/回归护栏** |
 
 ### 集成测试覆盖
 
@@ -88,6 +88,10 @@ bash scripts/run_host_tests.sh
 | | 优先级+事件组合 | 验证不同优先级任务通过事件同步 |
 | | 定时器+任务延时 | 验证软件定时器与任务延时交互 |
 | | 压力测试 | 验证 4 任务长时间运行稳定性 |
+| Phase 4 | 互斥锁多锁与链式 PI | 验证多锁乱序释放、链式继承、删除释放、即时 yield |
+| | IPC 等待队列与 NULL 守卫 | 验证优先级唤醒、保留超时重试与空指针防护 |
+| | 静态任务与可观测性 | 验证 `task_create_static()`、栈高水位、tick 回绕宏 |
+| | 审查回归护栏 | 验证 8B 对齐、canary 边界检测、timer 模式校验与 PI 边角 |
 
 ### 编写应用
 
