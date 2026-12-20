@@ -85,16 +85,30 @@ hal_u8 sem_take(semaphore_t HAL_XDATA * sem) {
  */
 hal_u8 sem_give(semaphore_t HAL_XDATA * sem) {
     hal_u8 result;
+#if HAL_USE_WAIT_QUEUE
+    hal_u8 woke = 0;
+#endif
     if (sem == (semaphore_t HAL_XDATA *)HAL_NULL) return 0;
 
     ENTER_CRITICAL();
     if (sem->count < sem->max_count) {
         sem->count++;
+#if HAL_USE_WAIT_QUEUE
+        woke = kernel_wake_one(sem, WAIT_OBJ_SEM);
+#endif
         result = 1;
     } else {
         result = 0;  /* 信号量已满 */
     }
     EXIT_CRITICAL();
+
+#if HAL_USE_WAIT_QUEUE && (defined(STM32F103xB) || defined(STM32F407xx) || defined(__ARMCC_VERSION))
+    if (woke && rtos_running) {
+        hal_context_switch();
+    }
+#elif HAL_USE_WAIT_QUEUE
+    (void)woke;
+#endif
 
     return result;
 }
@@ -102,34 +116,73 @@ hal_u8 sem_give(semaphore_t HAL_XDATA * sem) {
 /**
  * @brief 带超时的获取信号量
  * 
- * 循环尝试获取，每次失败后延时 1 tick，直到成功或超时。
+ * 启用 HAL_USE_WAIT_QUEUE 时阻塞在等待队列上并由 sem_give() 即时唤醒；
+ * 否则按 1 tick 轮询等待（用于极小资源 8051 配置）。
  * 
  * @param sem           信号量指针
  * @param timeout_ticks 超时时间（tick 数）
  * @return 1=成功获取, 0=超时
- * 
- * @par 行为:
- * - 每次获取失败后调用 task_delay(1)
- * - 超时后返回 0
- * - 等待期间当前任务会让出 CPU
  */
 hal_u8 sem_take_timeout(semaphore_t HAL_XDATA * sem, hal_tick_t timeout_ticks) {
+    if (sem == (semaphore_t HAL_XDATA *)HAL_NULL) return 0;
+#if HAL_USE_WAIT_QUEUE
+    while (!sem_take(sem)) {
+        hal_tick_t remaining;
+        if (timeout_ticks == 0) return 0;
+
+        ENTER_CRITICAL();
+        if (sem->count > 0) {
+            sem->count--;
+            EXIT_CRITICAL();
+            return 1;
+        }
+        kernel_wait_on(sem, WAIT_OBJ_SEM, timeout_ticks);
+        EXIT_CRITICAL();
+
+        task_yield();
+
+        ENTER_CRITICAL();
+#ifdef HOST_TEST
+        if (task_table[current_task].state == TASK_WAITING) {
+            kernel_wait_clear(current_task);
+            task_table[current_task].delay_ticks = 0;
+            EXIT_CRITICAL();
+            return 0;
+        }
+#endif
+        kernel_wait_clear(current_task);
+        remaining = task_table[current_task].delay_ticks;
+        EXIT_CRITICAL();
+
+        if (remaining == 0) {
+            return sem_take(sem);
+        }
+        timeout_ticks = remaining;
+    }
+    return 1;
+#else
     while (!sem_take(sem)) {
         if (timeout_ticks == 0) return 0;
         task_delay(1);
         timeout_ticks--;
     }
     return 1;
+#endif
 }
 
 /**
  * @brief 获取信号量当前计数
  * 
  * @param sem  信号量指针
- * @return 当前可用资源数
+ * @return 当前可用资源数（NULL 返回 0）
  */
 hal_u8 sem_count(semaphore_t HAL_XDATA * sem) {
-    return sem->count;
+    hal_u8 count;
+    if (sem == (semaphore_t HAL_XDATA *)HAL_NULL) return 0;
+    ENTER_CRITICAL();
+    count = sem->count;
+    EXIT_CRITICAL();
+    return count;
 }
 
 #endif /* HAL_USE_SEMAPHORE */

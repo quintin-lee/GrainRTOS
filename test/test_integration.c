@@ -649,3 +649,74 @@ void test_mutex_multilock_chain_and_delete(void) {
     TEST_ASSERT(current_task == id_high, "Yielded immediately to HIGH task");
 }
 #endif
+
+#if HAL_USE_WAIT_QUEUE && HAL_USE_SEMAPHORE && HAL_USE_QUEUE && HAL_USE_MUTEX
+/* --- Test 16: IPC wait-queue priority wakeup & NULL query guards --- */
+void test_wait_queue_and_null_guards(void) {
+    TEST_CASE("Test 16: IPC Wait-Queue Wakeup & NULL Guards");
+
+    TEST_ASSERT(sem_count(HAL_NULL) == 0, "sem_count(NULL) returns 0");
+    TEST_ASSERT(queue_empty(HAL_NULL) == 1, "queue_empty(NULL) returns 1");
+    TEST_ASSERT(queue_full(HAL_NULL) == 0, "queue_full(NULL) returns 0");
+    TEST_ASSERT(queue_count(HAL_NULL) == 0, "queue_count(NULL) returns 0");
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+    reset_state();
+
+    semaphore_t HAL_XDATA sem;
+    queue_t HAL_XDATA q;
+    hal_u8 q_buf[4];
+    mutex_t HAL_XDATA mtx;
+    sem_init(&sem, 0, 2);
+    queue_init(&q, q_buf, 4);
+    mutex_init(&mtx);
+
+    hal_task_id_t id_low  = task_create(dummy_task_a, HAL_PRIORITY_LOW, 32);
+    hal_task_id_t id_high = task_create(dummy_task_b, HAL_PRIORITY_HIGH, 32);
+    hal_task_id_t id_prod = task_create(dummy_task_c, HAL_PRIORITY_NORMAL, 32);
+
+    /* Both low & high block on semaphore; sem_give must wake high first */
+    current_task = id_low;
+    kernel_wait_on(&sem, WAIT_OBJ_SEM, 10);
+    current_task = id_high;
+    kernel_wait_on(&sem, WAIT_OBJ_SEM, 10);
+
+    current_task = id_prod;
+    task_table[id_prod].state = TASK_RUNNING;
+    TEST_ASSERT(sem_give(&sem) == 1, "sem_give wakes highest waiter");
+    TEST_ASSERT(task_table[id_high].state == TASK_READY, "HIGH task woken first");
+    TEST_ASSERT(task_table[id_high].delay_ticks == 0, "HIGH delay cleared");
+    TEST_ASSERT(task_table[id_high].wait_obj == HAL_NULL, "HIGH wait_obj cleared");
+    TEST_ASSERT(task_table[id_low].state == TASK_WAITING, "LOW task remains waiting");
+
+    /* Queue RX wakeup on queue_send */
+    current_task = id_low;
+    kernel_wait_on(&q, WAIT_OBJ_QUEUE_RX, 5);
+    current_task = id_prod;
+    task_table[id_prod].state = TASK_RUNNING;
+    TEST_ASSERT(queue_send(&q, 0x5A) == 1, "queue_send wakes RX waiter");
+    TEST_ASSERT(task_table[id_low].state == TASK_READY, "RX waiter woken immediately");
+
+    /* Queue TX wakeup on queue_receive */
+    current_task = id_low;
+    kernel_wait_on(&q, WAIT_OBJ_QUEUE_TX, 5);
+    current_task = id_prod;
+    task_table[id_prod].state = TASK_RUNNING;
+    hal_u8 rx = 0;
+    TEST_ASSERT(queue_receive(&q, &rx) == 1 && rx == 0x5A, "queue_receive gets data");
+    TEST_ASSERT(task_table[id_low].state == TASK_READY, "TX waiter woken immediately");
+
+    /* Mutex waiter wakeup on mutex_give */
+    rtos_running = 0;
+    current_task = id_prod;
+    task_table[id_prod].state = TASK_RUNNING;
+    TEST_ASSERT(mutex_take(&mtx) == 1, "Producer locks mutex");
+    current_task = id_high;
+    kernel_wait_on(&mtx, WAIT_OBJ_MUTEX, 5);
+    current_task = id_prod;
+    task_table[id_prod].state = TASK_RUNNING;
+    TEST_ASSERT(mutex_give(&mtx) == 1, "mutex_give wakes waiter");
+    TEST_ASSERT(task_table[id_high].state == TASK_READY, "Mutex waiter woken immediately");
+}
+#endif

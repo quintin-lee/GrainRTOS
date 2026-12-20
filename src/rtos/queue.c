@@ -77,6 +77,9 @@ void queue_init(queue_t HAL_XDATA * queue, hal_u8 HAL_XDATA * buffer, hal_u8 siz
  */
 hal_u8 queue_send(queue_t HAL_XDATA * queue, hal_u8 data) {
     hal_u8 result;
+#if HAL_USE_WAIT_QUEUE
+    hal_u8 woke = 0;
+#endif
     if (queue == (queue_t HAL_XDATA *)HAL_NULL || queue->buffer == (hal_u8 HAL_XDATA *)HAL_NULL) return 0;
 
     ENTER_CRITICAL();
@@ -86,9 +89,20 @@ hal_u8 queue_send(queue_t HAL_XDATA * queue, hal_u8 data) {
         queue->buffer[queue->rear & queue->size_mask] = data;
         queue->rear = (queue->rear + 1) & queue->size_mask;  /* 环形递增 */
         queue->count++;
+#if HAL_USE_WAIT_QUEUE
+        woke = kernel_wake_one(queue, WAIT_OBJ_QUEUE_RX);
+#endif
         result = 1;
     }
     EXIT_CRITICAL();
+
+#if HAL_USE_WAIT_QUEUE && (defined(STM32F103xB) || defined(STM32F407xx) || defined(__ARMCC_VERSION))
+    if (woke && rtos_running) {
+        hal_context_switch();
+    }
+#elif HAL_USE_WAIT_QUEUE
+    (void)woke;
+#endif
 
     return result;
 }
@@ -112,6 +126,9 @@ hal_u8 queue_send(queue_t HAL_XDATA * queue, hal_u8 data) {
  */
 hal_u8 queue_receive(queue_t HAL_XDATA * queue, hal_u8 * data) {
     hal_u8 result;
+#if HAL_USE_WAIT_QUEUE
+    hal_u8 woke = 0;
+#endif
     if (queue == (queue_t HAL_XDATA *)HAL_NULL ||
         queue->buffer == (hal_u8 HAL_XDATA *)HAL_NULL ||
         data == (hal_u8 *)HAL_NULL) return 0;
@@ -123,9 +140,20 @@ hal_u8 queue_receive(queue_t HAL_XDATA * queue, hal_u8 * data) {
         *data = queue->buffer[queue->front & queue->size_mask];
         queue->front = (queue->front + 1) & queue->size_mask;  /* 环形递增 */
         queue->count--;
+#if HAL_USE_WAIT_QUEUE
+        woke = kernel_wake_one(queue, WAIT_OBJ_QUEUE_TX);
+#endif
         result = 1;
     }
     EXIT_CRITICAL();
+
+#if HAL_USE_WAIT_QUEUE && (defined(STM32F103xB) || defined(STM32F407xx) || defined(__ARMCC_VERSION))
+    if (woke && rtos_running) {
+        hal_context_switch();
+    }
+#elif HAL_USE_WAIT_QUEUE
+    (void)woke;
+#endif
 
     return result;
 }
@@ -133,79 +161,152 @@ hal_u8 queue_receive(queue_t HAL_XDATA * queue, hal_u8 * data) {
 /**
  * @brief 带超时的发送
  * 
- * 循环尝试发送，每次失败后延时 1 tick，直到成功或超时。
- * 
- * @param queue         队列指针
- * @param data          要发送的数据
- * @param timeout_ticks 超时时间（tick 数）
- * @return 1=成功, 0=超时
- * 
- * @par 行为:
- * - 每次发送失败后调用 task_delay(1)
- * - 超时后返回 0
- * - 等待期间当前任务会让出 CPU
+ * 启用 HAL_USE_WAIT_QUEUE 时阻塞在等待队列上并由 queue_receive() 即时唤醒；
+ * 否则按 1 tick 轮询等待。
  */
 hal_u8 queue_send_timeout(queue_t HAL_XDATA * queue, hal_u8 data, hal_tick_t timeout_ticks) {
+    if (queue == (queue_t HAL_XDATA *)HAL_NULL || queue->buffer == (hal_u8 HAL_XDATA *)HAL_NULL) return 0;
+#if HAL_USE_WAIT_QUEUE
+    while (!queue_send(queue, data)) {
+        hal_tick_t remaining;
+        if (timeout_ticks == 0) return 0;
+
+        ENTER_CRITICAL();
+        if (queue->count < queue->max_count) {
+            EXIT_CRITICAL();
+            continue;
+        }
+        kernel_wait_on(queue, WAIT_OBJ_QUEUE_TX, timeout_ticks);
+        EXIT_CRITICAL();
+
+        task_yield();
+
+        ENTER_CRITICAL();
+#ifdef HOST_TEST
+        if (task_table[current_task].state == TASK_WAITING) {
+            kernel_wait_clear(current_task);
+            task_table[current_task].delay_ticks = 0;
+            EXIT_CRITICAL();
+            return 0;
+        }
+#endif
+        kernel_wait_clear(current_task);
+        remaining = task_table[current_task].delay_ticks;
+        EXIT_CRITICAL();
+
+        if (remaining == 0) {
+            return queue_send(queue, data);
+        }
+        timeout_ticks = remaining;
+    }
+    return 1;
+#else
     while (!queue_send(queue, data)) {
         if (timeout_ticks == 0) return 0;
         task_delay(1);
         timeout_ticks--;
     }
     return 1;
+#endif
 }
 
 /**
  * @brief 带超时的接收
  * 
- * 循环尝试接收，每次失败后延时 1 tick，直到成功或超时。
- * 
- * @param queue         队列指针
- * @param data          输出参数，存储读取的数据
- * @param timeout_ticks 超时时间（tick 数）
- * @return 1=成功, 0=超时
- * 
- * @par 行为:
- * - 每次接收失败后调用 task_delay(1)
- * - 超时后返回 0
- * - 等待期间当前任务会让出 CPU
+ * 启用 HAL_USE_WAIT_QUEUE 时阻塞在等待队列上并由 queue_send() 即时唤醒；
+ * 否则按 1 tick 轮询等待。
  */
 hal_u8 queue_receive_timeout(queue_t HAL_XDATA * queue, hal_u8 * data, hal_tick_t timeout_ticks) {
+    if (queue == (queue_t HAL_XDATA *)HAL_NULL ||
+        queue->buffer == (hal_u8 HAL_XDATA *)HAL_NULL ||
+        data == (hal_u8 *)HAL_NULL) return 0;
+#if HAL_USE_WAIT_QUEUE
+    while (!queue_receive(queue, data)) {
+        hal_tick_t remaining;
+        if (timeout_ticks == 0) return 0;
+
+        ENTER_CRITICAL();
+        if (queue->count > 0) {
+            EXIT_CRITICAL();
+            continue;
+        }
+        kernel_wait_on(queue, WAIT_OBJ_QUEUE_RX, timeout_ticks);
+        EXIT_CRITICAL();
+
+        task_yield();
+
+        ENTER_CRITICAL();
+#ifdef HOST_TEST
+        if (task_table[current_task].state == TASK_WAITING) {
+            kernel_wait_clear(current_task);
+            task_table[current_task].delay_ticks = 0;
+            EXIT_CRITICAL();
+            return 0;
+        }
+#endif
+        kernel_wait_clear(current_task);
+        remaining = task_table[current_task].delay_ticks;
+        EXIT_CRITICAL();
+
+        if (remaining == 0) {
+            return queue_receive(queue, data);
+        }
+        timeout_ticks = remaining;
+    }
+    return 1;
+#else
     while (!queue_receive(queue, data)) {
         if (timeout_ticks == 0) return 0;
         task_delay(1);
         timeout_ticks--;
     }
     return 1;
+#endif
 }
 
 /**
  * @brief 检查队列是否为空
  * 
  * @param queue  队列指针
- * @return 1=空, 0=非空
+ * @return 1=空（含 NULL）, 0=非空
  */
 hal_u8 queue_empty(queue_t HAL_XDATA * queue) {
-    return queue->count == 0;
+    hal_u8 empty;
+    if (queue == (queue_t HAL_XDATA *)HAL_NULL) return 1;
+    ENTER_CRITICAL();
+    empty = (queue->count == 0);
+    EXIT_CRITICAL();
+    return empty;
 }
 
 /**
  * @brief 检查队列是否已满
  * 
  * @param queue  队列指针
- * @return 1=已满, 0=未满
+ * @return 1=已满, 0=未满（含 NULL）
  */
 hal_u8 queue_full(queue_t HAL_XDATA * queue) {
-    return queue->count >= queue->max_count;
+    hal_u8 full;
+    if (queue == (queue_t HAL_XDATA *)HAL_NULL) return 0;
+    ENTER_CRITICAL();
+    full = (queue->count >= queue->max_count);
+    EXIT_CRITICAL();
+    return full;
 }
 
 /**
  * @brief 获取队列中消息数量
  * 
  * @param queue  队列指针
- * @return 当前待读取的消息数
+ * @return 当前待读取的消息数（NULL 返回 0）
  */
 hal_u8 queue_count(queue_t HAL_XDATA * queue) {
-    return queue->count;
+    hal_u8 count;
+    if (queue == (queue_t HAL_XDATA *)HAL_NULL) return 0;
+    ENTER_CRITICAL();
+    count = queue->count;
+    EXIT_CRITICAL();
+    return count;
 }
 
 #endif /* HAL_USE_QUEUE */

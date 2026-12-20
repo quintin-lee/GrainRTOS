@@ -91,6 +91,10 @@ void kernel_init(void) {
         task_table[i].wait_eg = (event_group_t HAL_XDATA *)HAL_NULL;
         task_table[i].wait_eg_flags = 0;
         task_table[i].wait_eg_mode = EVENT_WAIT_ANY;
+#if HAL_USE_WAIT_QUEUE
+        task_table[i].wait_obj = (void HAL_XDATA *)HAL_NULL;
+        task_table[i].wait_obj_type = WAIT_OBJ_NONE;
+#endif
         task_table[i].stack_ptr = (hal_u8 HAL_XDATA *)HAL_NULL;
         task_table[i].stack_base = (hal_u8 HAL_XDATA *)HAL_NULL;
         task_table[i].stack_size = 0;
@@ -189,6 +193,10 @@ hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_si
     task_table[i].wait_eg = (event_group_t HAL_XDATA *)HAL_NULL;
     task_table[i].wait_eg_flags = 0;
     task_table[i].wait_eg_mode = EVENT_WAIT_ANY;
+#if HAL_USE_WAIT_QUEUE
+    task_table[i].wait_obj = (void HAL_XDATA *)HAL_NULL;
+    task_table[i].wait_obj_type = WAIT_OBJ_NONE;
+#endif
     task_table[i].task_func = task_func;
 
     if (i >= num_tasks) {
@@ -255,6 +263,10 @@ void task_resume(hal_task_id_t task_id) {
             task_table[task_id].delay_ticks = 0;
             task_table[task_id].time_slice = HAL_TIME_SLICE;
             task_table[task_id].wait_eg = (event_group_t HAL_XDATA *)HAL_NULL;
+#if HAL_USE_WAIT_QUEUE
+            task_table[task_id].wait_obj = (void HAL_XDATA *)HAL_NULL;
+            task_table[task_id].wait_obj_type = WAIT_OBJ_NONE;
+#endif
         }
     }
     EXIT_CRITICAL();
@@ -299,6 +311,10 @@ void task_delete(hal_task_id_t task_id) {
         task_table[task_id].stack_size = 0;
         task_table[task_id].delay_ticks = 0;
         task_table[task_id].wait_eg = (event_group_t HAL_XDATA *)HAL_NULL;
+#if HAL_USE_WAIT_QUEUE
+        task_table[task_id].wait_obj = (void HAL_XDATA *)HAL_NULL;
+        task_table[task_id].wait_obj_type = WAIT_OBJ_NONE;
+#endif
     }
     EXIT_CRITICAL();
 
@@ -555,3 +571,45 @@ hal_u8 get_task_state(hal_task_id_t task_id) {
 hal_u8 get_num_tasks(void) {
     return num_tasks;
 }
+
+#if HAL_USE_WAIT_QUEUE
+void kernel_wait_on(void HAL_XDATA * obj, hal_u8 type, hal_tick_t timeout_ticks) {
+    task_table[current_task].wait_obj = obj;
+    task_table[current_task].wait_obj_type = type;
+    task_table[current_task].delay_ticks = timeout_ticks;
+    task_table[current_task].state = TASK_WAITING;
+}
+
+void kernel_wait_clear(hal_task_id_t task_id) {
+    if (IS_VALID_TASK_ID(task_id)) {
+        task_table[task_id].wait_obj = (void HAL_XDATA *)HAL_NULL;
+        task_table[task_id].wait_obj_type = WAIT_OBJ_NONE;
+    }
+}
+
+hal_u8 kernel_wake_one(void HAL_XDATA * obj, hal_u8 type) {
+    hal_u8 i;
+    hal_task_id_t best = HAL_TASK_ID_INVALID;
+    hal_priority_t best_prio = 0xFF;
+
+    for (i = 0; i < num_tasks; i++) {
+        if (task_table[i].state == TASK_WAITING &&
+            task_table[i].wait_obj == obj &&
+            task_table[i].wait_obj_type == type) {
+            if (best == HAL_TASK_ID_INVALID || task_table[i].priority < best_prio) {
+                best = (hal_task_id_t)i;
+                best_prio = task_table[i].priority;
+            }
+        }
+    }
+
+    if (best != HAL_TASK_ID_INVALID) {
+        task_table[best].wait_obj = (void HAL_XDATA *)HAL_NULL;
+        task_table[best].wait_obj_type = WAIT_OBJ_NONE;
+        task_table[best].delay_ticks = 0;
+        task_table[best].state = TASK_READY;
+        return 1;
+    }
+    return 0;
+}
+#endif

@@ -35,9 +35,20 @@
  * @brief 定义任务等待多个事件标志时的行为
  * @{
  */
+/** @brief 事件等待模式：任意或全部标志 */
 #define EVENT_WAIT_ANY 0  ///< 任意事件：任一等待的标志置位即唤醒任务
 #define EVENT_WAIT_ALL 1  ///< 所有事件：所有等待的标志均置位才唤醒任务
 /** @} */
+
+#if HAL_USE_WAIT_QUEUE
+/** @defgroup wait_obj_types IPC 等待对象类型 @{ */
+#define WAIT_OBJ_NONE     0
+#define WAIT_OBJ_SEM      1
+#define WAIT_OBJ_QUEUE_TX 2
+#define WAIT_OBJ_QUEUE_RX 3
+#define WAIT_OBJ_MUTEX    4
+/** @} */
+#endif
 
 /** @brief 系统最大任务数，由 HAL 层配置决定 */
 #define MAX_TASKS HAL_MAX_TASKS
@@ -122,6 +133,10 @@ typedef struct {
     event_group_t HAL_XDATA * wait_eg;      ///< 等待的事件标志组指针（NULL 表示未等待事件）
     hal_u8 wait_eg_flags;            ///< 期望等待的事件标志掩码
     hal_u8 wait_eg_mode;             ///< 等待模式：EVENT_WAIT_ANY 或 EVENT_WAIT_ALL
+#if HAL_USE_WAIT_QUEUE
+    void HAL_XDATA * wait_obj;       ///< 等待中的 IPC 对象指针（NULL 表示未等待）
+    hal_u8 wait_obj_type;            ///< 等待对象类型（见 @ref wait_obj_types）
+#endif
     hal_u8 HAL_XDATA * stack_ptr;    ///< 当前栈指针（上下文切换点）
     hal_u8 HAL_XDATA * stack_base;   ///< 栈内存基地址（用于释放内存）
     hal_size_t stack_size;           ///< 栈内存大小（字节）
@@ -301,6 +316,17 @@ void mutex_release_all_for_task(hal_task_id_t task_id);
 
 /** @brief 根据基础优先级与持有锁列表重新计算有效优先级 */
 void mutex_recalc_priority_for_task(hal_task_id_t task_id);
+#endif
+
+#if HAL_USE_WAIT_QUEUE
+/** @brief 在临界区内登记当前任务等待指定 IPC 对象 */
+void kernel_wait_on(void HAL_XDATA * obj, hal_u8 type, hal_tick_t timeout_ticks);
+
+/** @brief 在临界区内清除当前任务的 IPC 等待登记 */
+void kernel_wait_clear(hal_task_id_t task_id);
+
+/** @brief 在临界区内唤醒等待指定 IPC 对象的最高优先级任务，返回 1 表示已唤醒 */
+hal_u8 kernel_wake_one(void HAL_XDATA * obj, hal_u8 type);
 #endif
 
 /** @} */

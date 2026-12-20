@@ -2937,6 +2937,9 @@ extern void test_stress_many_tasks(void);
 #if HAL_USE_MUTEX
 extern void test_mutex_multilock_chain_and_delete(void);
 #endif
+#if HAL_USE_WAIT_QUEUE && HAL_USE_SEMAPHORE && HAL_USE_QUEUE && HAL_USE_MUTEX
+extern void test_wait_queue_and_null_guards(void);
+#endif
 
 // ============================================================
 // Main
@@ -3109,6 +3112,9 @@ int main(void) {
     test_stress_many_tasks();
 #if HAL_USE_MUTEX
     test_mutex_multilock_chain_and_delete();
+#endif
+#if HAL_USE_WAIT_QUEUE && HAL_USE_SEMAPHORE && HAL_USE_QUEUE && HAL_USE_MUTEX
+    test_wait_queue_and_null_guards();
 #endif
 
     return test_finish();

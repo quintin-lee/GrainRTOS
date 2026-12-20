@@ -96,6 +96,15 @@
 #define HAL_USE_STACK_CANARY  0
 #endif
 
+/** @brief Event-driven IPC wait queues (default: 0 on 8051 to save Flash/XRAM, 1 elsewhere) */
+#ifndef HAL_USE_WAIT_QUEUE
+#if defined(__SDCC) || defined(SDCC) || defined(__KEIL__) || defined(__C51__) || defined(__IAR__)
+#define HAL_USE_WAIT_QUEUE  0
+#else
+#define HAL_USE_WAIT_QUEUE  1
+#endif
+#endif
+
 /** @} */
 
 /**

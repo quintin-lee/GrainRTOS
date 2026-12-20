@@ -152,6 +152,9 @@ hal_u8 mutex_take_timeout(mutex_t HAL_XDATA * mtx, hal_tick_t timeout_ticks) {
     if (mtx == (mutex_t HAL_XDATA *)HAL_NULL) return HAL_TIMEOUT;
 
     while (!mutex_take(mtx)) {
+#if HAL_USE_WAIT_QUEUE
+        hal_tick_t remaining;
+#endif
         if (timeout_ticks == 0) {
             return HAL_TIMEOUT;
         }
@@ -160,11 +163,36 @@ hal_u8 mutex_take_timeout(mutex_t HAL_XDATA * mtx, hal_tick_t timeout_ticks) {
             mtx->wait_count++;
         }
         task_table[current_task].wait_mtx = mtx;
+#if HAL_USE_WAIT_QUEUE
+        kernel_wait_on(mtx, WAIT_OBJ_MUTEX, timeout_ticks);
+        EXIT_CRITICAL();
+
+        task_yield();
+
+        ENTER_CRITICAL();
+#ifdef HOST_TEST
+        if (task_table[current_task].state == TASK_WAITING) {
+            kernel_wait_clear(current_task);
+            task_table[current_task].delay_ticks = 0;
+            if (task_table[current_task].wait_mtx == mtx) {
+                task_table[current_task].wait_mtx = (mutex_t HAL_XDATA *)HAL_NULL;
+            }
+            if (mtx->wait_count > 0) {
+                mtx->wait_count--;
+            }
+            EXIT_CRITICAL();
+            return HAL_TIMEOUT;
+        }
+#endif
+        kernel_wait_clear(current_task);
+        remaining = task_table[current_task].delay_ticks;
+#else
         EXIT_CRITICAL();
 
         task_delay(1);
 
         ENTER_CRITICAL();
+#endif
         if (task_table[current_task].wait_mtx == mtx) {
             task_table[current_task].wait_mtx = (mutex_t HAL_XDATA *)HAL_NULL;
         }
@@ -172,7 +200,14 @@ hal_u8 mutex_take_timeout(mutex_t HAL_XDATA * mtx, hal_tick_t timeout_ticks) {
             mtx->wait_count--;
         }
         EXIT_CRITICAL();
+#if HAL_USE_WAIT_QUEUE
+        if (remaining == 0) {
+            return mutex_take(mtx) ? HAL_OK : HAL_TIMEOUT;
+        }
+        timeout_ticks = remaining;
+#else
         timeout_ticks--;
+#endif
     }
     return HAL_OK;
 }
@@ -226,6 +261,11 @@ hal_u8 mutex_give(mutex_t HAL_XDATA * mtx) {
     old_prio = task_table[current_task].priority;
     mutex_recalc_priority_for_task(current_task);
 
+#if HAL_USE_WAIT_QUEUE
+    if (kernel_wake_one(mtx, WAIT_OBJ_MUTEX)) {
+        need_yield = 1;
+    }
+#endif
     if (mtx->wait_count > 0 || task_table[current_task].priority > old_prio) {
         need_yield = 1;
     }
@@ -260,6 +300,9 @@ void mutex_release_all_for_task(hal_task_id_t task_id) {
         m->owner = HAL_TASK_ID_INVALID;
         m->wait_prio = 0xFF;
         m->next_owned = (mutex_t HAL_XDATA *)HAL_NULL;
+#if HAL_USE_WAIT_QUEUE
+        (void)kernel_wake_one(m, WAIT_OBJ_MUTEX);
+#endif
         m = next;
         guard++;
     }
