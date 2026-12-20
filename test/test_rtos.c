@@ -27,6 +27,14 @@
 #endif
 #if HAL_USE_SOFTWARE_TIMER
 #include "rtos/software_timer.h"
+#if HAL_USE_TIMER_DAEMON
+static inline void test_sw_timer_tick(void) {
+    sw_timer_process();
+    while (sw_timer_dispatch_pending()) {}
+}
+#else
+#define test_sw_timer_tick() sw_timer_process()
+#endif
 #endif
 
 #ifdef HOST_TEST
@@ -906,17 +914,17 @@ void test_sw_timer_oneshot(void) {
 
     hal_u8 id = sw_timer_create(3, TIMER_MODE_ONE_SHOT, cb_oneshot);
 
-    sw_timer_process();  // remaining: 3 -> 2
+    test_sw_timer_tick();  // remaining: 3 -> 2
     TEST_ASSERT(sw_timer_get_remaining(id) == 2, "Remaining after 1 process");
 
-    sw_timer_process();  // remaining: 2 -> 1
-    sw_timer_process();  // remaining: 1 -> 0, callback fires
+    test_sw_timer_tick();  // remaining: 2 -> 1
+    test_sw_timer_tick();  // remaining: 1 -> 0, callback fires
 
     TEST_ASSERT(cb_count == 1, "Callback fired once");
     TEST_ASSERT(sw_timer_get_state(id) == TIMER_STATE_EXPIRED, "One-shot timer expired");
 
     // Further processing should not fire callback again
-    sw_timer_process();
+    test_sw_timer_tick();
     TEST_ASSERT(cb_count == 1, "Callback not fired again after expiry");
 }
 
@@ -933,15 +941,15 @@ void test_sw_timer_periodic(void) {
 
     hal_u8 id = sw_timer_create(2, TIMER_MODE_PERIODIC, cb_periodic);
 
-    sw_timer_process();  // 2 -> 1
-    sw_timer_process();  // 1 -> 0, callback fires, restarts to 2
+    test_sw_timer_tick();  // 2 -> 1
+    test_sw_timer_tick();  // 1 -> 0, callback fires, restarts to 2
 
     TEST_ASSERT(cb_count == 1, "First callback fired");
     TEST_ASSERT(sw_timer_get_state(id) == TIMER_STATE_RUNNING, "Periodic timer still running");
     TEST_ASSERT(sw_timer_get_remaining(id) == 2, "Periodic timer restarted");
 
-    sw_timer_process();  // 2 -> 1
-    sw_timer_process();  // 1 -> 0, callback fires again
+    test_sw_timer_tick();  // 2 -> 1
+    test_sw_timer_tick();  // 1 -> 0, callback fires again
 
     TEST_ASSERT(cb_count == 2, "Second callback fired");
 }
@@ -959,7 +967,7 @@ void test_sw_timer_stop_start(void) {
 
     hal_u8 id = sw_timer_create(5, TIMER_MODE_ONE_SHOT, cb_stop);
 
-    sw_timer_process();  // 5 -> 4
+    test_sw_timer_tick();  // 5 -> 4
 
     sw_timer_stop(id);
     TEST_ASSERT(sw_timer_get_state(id) == TIMER_STATE_EXPIRED, "Timer stopped");
@@ -987,9 +995,9 @@ void test_sw_timer_delete(void) {
     sw_timer_delete(id);
     TEST_ASSERT(sw_timer_get_state(id) == TIMER_STATE_UNUSED, "Timer deleted (UNUSED)");
 
-    sw_timer_process();
-    sw_timer_process();
-    sw_timer_process();
+    test_sw_timer_tick();
+    test_sw_timer_tick();
+    test_sw_timer_tick();
     TEST_ASSERT(cb_count == 0, "Deleted timer callback never fires");
 }
 
@@ -1012,7 +1020,7 @@ void test_sw_timer_multiple(void) {
     // Process 6 ticks
     int i;
     for (i = 0; i < 6; i++) {
-        sw_timer_process();
+        test_sw_timer_tick();
     }
 
     // Timer A (period 2): fires at ticks 2, 4, 6 -> 3 times
@@ -2071,12 +2079,11 @@ void test_queue_send_timeout(void) {
     TEST_ASSERT(queue_send(&q, 42) == 1, "Queue filled");
 
     // Send with timeout 0 should fail immediately
-    TEST_ASSERT(queue_send_timeout(&q, 99, 0) == 0, "Send timeout 0 fails immediately");
+    TEST_ASSERT(queue_send_timeout(&q, 99, 0) == HAL_TIMEOUT, "Send timeout 0 fails immediately");
 
     // Send with timeout > 0 will block and eventually timeout
-    // In host test, task_delay simulates the timeout
-    // After timeout_ticks iterations, it should return 0
-    TEST_ASSERT(queue_send_timeout(&q, 99, 3) == 0, "Send timeout expires");
+    // After timeout_ticks iterations, it should return HAL_TIMEOUT
+    TEST_ASSERT(queue_send_timeout(&q, 99, 3) == HAL_TIMEOUT, "Send timeout expires");
 }
 
 // ============================================================
@@ -2099,12 +2106,12 @@ void test_queue_receive_timeout(void) {
     hal_u8 data = 0xFF;
 
     // Receive with timeout 0 should fail immediately
-    TEST_ASSERT(queue_receive_timeout(&q, &data, 0) == 0, "Receive timeout 0 fails");
+    TEST_ASSERT(queue_receive_timeout(&q, &data, 0) == HAL_TIMEOUT, "Receive timeout 0 fails");
     TEST_ASSERT(data == 0xFF, "Data unchanged on timeout");
 
     // Receive with timeout > 0 will block and timeout
     data = 0xFF;
-    TEST_ASSERT(queue_receive_timeout(&q, &data, 3) == 0, "Receive timeout expires");
+    TEST_ASSERT(queue_receive_timeout(&q, &data, 3) == HAL_TIMEOUT, "Receive timeout expires");
     TEST_ASSERT(data == 0xFF, "Data unchanged on receive timeout");
 }
 
@@ -2181,11 +2188,11 @@ void test_sw_timer_interval_one(void) {
     hal_u8 id = sw_timer_create(1, TIMER_MODE_PERIODIC, cb_1tick);
     TEST_ASSERT(id != HAL_TASK_ID_INVALID, "Timer with interval 1 created");
 
-    sw_timer_process();  // 1 -> 0, fires
+    test_sw_timer_tick();  // 1 -> 0, fires
     TEST_ASSERT(cb_count == 1, "Callback fired after 1 process");
     TEST_ASSERT(sw_timer_get_remaining(id) == 1, "Periodic timer restarted");
 
-    sw_timer_process();  // 1 -> 0, fires again
+    test_sw_timer_tick();  // 1 -> 0, fires again
     TEST_ASSERT(cb_count == 2, "Callback fired again");
 }
 
@@ -2210,7 +2217,7 @@ void test_sw_timer_different_intervals(void) {
     // Process 6 ticks
     int i;
     for (i = 0; i < 6; i++) {
-        sw_timer_process();
+        test_sw_timer_tick();
     }
 
     TEST_ASSERT(cb_a == 6, "Timer A (interval 1) fired 6 times");
@@ -2236,7 +2243,7 @@ void test_sw_timer_callback_order(void) {
     (void)id0; (void)id1; (void)id2;
 
     // All timers expire on first process, in pool order
-    sw_timer_process();
+    test_sw_timer_tick();
 
     TEST_ASSERT(sw_timer_get_state(id0) == TIMER_STATE_EXPIRED, "Timer 0 expired");
     TEST_ASSERT(sw_timer_get_state(id1) == TIMER_STATE_EXPIRED, "Timer 1 expired");
@@ -2261,16 +2268,16 @@ void test_sw_timer_stop_during_callback(void) {
     self_id = sw_timer_create(2, TIMER_MODE_PERIODIC, cb_self_stop);
     TEST_ASSERT(self_id != HAL_TASK_ID_INVALID, "Timer created");
 
-    sw_timer_process();  // 2 -> 1
+    test_sw_timer_tick();  // 2 -> 1
     TEST_ASSERT(cb_count == 0, "Callback not fired yet");
 
-    sw_timer_process();  // 1 -> 0, callback fires and stops itself
+    test_sw_timer_tick();  // 1 -> 0, callback fires and stops itself
     TEST_ASSERT(cb_count == 1, "Callback fired once");
     TEST_ASSERT(sw_timer_get_state(self_id) == TIMER_STATE_EXPIRED, "Timer stopped by callback");
 
     // Further processing should not fire callback
-    sw_timer_process();
-    sw_timer_process();
+    test_sw_timer_tick();
+    test_sw_timer_tick();
     TEST_ASSERT(cb_count == 1, "Callback not fired after stop");
 }
 
@@ -2294,15 +2301,15 @@ void test_sw_timer_restart_from_callback(void) {
     // Use periodic timer since one-shot sets EXPIRED state after callback
     self_id = sw_timer_create(1, TIMER_MODE_PERIODIC, cb_self_restart);
 
-    sw_timer_process();  // 1 -> 0, fires
+    test_sw_timer_tick();  // 1 -> 0, fires
     TEST_ASSERT(cb_count == 1, "First callback fired");
     TEST_ASSERT(sw_timer_get_state(self_id) == TIMER_STATE_RUNNING, "Periodic timer still running");
     TEST_ASSERT(sw_timer_get_remaining(self_id) == 1, "Timer restarted");
 
-    sw_timer_process();  // 1 -> 0, fires
+    test_sw_timer_tick();  // 1 -> 0, fires
     TEST_ASSERT(cb_count == 2, "Second callback fired");
 
-    sw_timer_process();  // 1 -> 0, fires and stops itself
+    test_sw_timer_tick();  // 1 -> 0, fires and stops itself
     TEST_ASSERT(cb_count == 3, "Third callback fired");
     TEST_ASSERT(sw_timer_get_state(self_id) == TIMER_STATE_EXPIRED, "Timer stopped by callback");
 }
@@ -2366,8 +2373,8 @@ void test_sw_timer_remaining_expired(void) {
 
     hal_u8 id = sw_timer_create(2, TIMER_MODE_ONE_SHOT, cb_exp);
 
-    sw_timer_process();  // 2 -> 1
-    sw_timer_process();  // 1 -> 0, expires
+    test_sw_timer_tick();  // 2 -> 1
+    test_sw_timer_tick();  // 1 -> 0, expires
 
     TEST_ASSERT(cb_count == 1, "Callback fired");
     TEST_ASSERT(sw_timer_get_state(id) == TIMER_STATE_EXPIRED, "Timer expired");
@@ -2746,8 +2753,8 @@ void test_queue_send_timeout_zero(void) {
     queue_send(&q, 1);
 
     // Timeout 0 should fail immediately
-    hal_u8 result = queue_send_timeout(&q, 2, 0);
-    TEST_ASSERT(result == 0, "Send with timeout 0 fails on full queue");
+    hal_status_t result = queue_send_timeout(&q, 2, 0);
+    TEST_ASSERT(result == HAL_TIMEOUT, "Send with timeout 0 fails on full queue");
 }
 
 // ============================================================
@@ -2770,8 +2777,8 @@ void test_queue_receive_timeout_with_data(void) {
     queue_send(&q, 42);
 
     hal_u8 data;
-    hal_u8 result = queue_receive_timeout(&q, &data, 5);
-    TEST_ASSERT(result == 1, "Receive with timeout succeeds when data available");
+    hal_status_t result = queue_receive_timeout(&q, &data, 5);
+    TEST_ASSERT(result == HAL_OK, "Receive with timeout succeeds when data available");
     TEST_ASSERT(data == 42, "Data matches");
 }
 
@@ -2792,11 +2799,11 @@ void test_sw_timer_max_interval(void) {
 
     int i;
     for (i = 0; i < 99; i++) {
-        sw_timer_process();
+        test_sw_timer_tick();
     }
     TEST_ASSERT(sw_timer_get_remaining(id) == 1, "Remaining is 1 after 99 ticks");
 
-    sw_timer_process();
+    test_sw_timer_tick();
     TEST_ASSERT(cb_count == 1, "Callback fired after 100 ticks");
     TEST_ASSERT(sw_timer_get_state(id) == TIMER_STATE_EXPIRED, "Timer expired");
 }
@@ -2817,14 +2824,14 @@ void test_sw_timer_periodic_maintains_interval(void) {
     // First cycle
     int i;
     for (i = 0; i < 5; i++) {
-        sw_timer_process();
+        test_sw_timer_tick();
     }
     TEST_ASSERT(cb_count == 1, "First callback fired");
     TEST_ASSERT(sw_timer_get_remaining(id) == 5, "Interval reset to 5");
 
     // Second cycle
     for (i = 0; i < 5; i++) {
-        sw_timer_process();
+        test_sw_timer_tick();
     }
     TEST_ASSERT(cb_count == 2, "Second callback fired");
     TEST_ASSERT(sw_timer_get_remaining(id) == 5, "Interval still 5");

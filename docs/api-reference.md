@@ -501,7 +501,7 @@ hal_u8 queue_receive(
 ### queue_send_timeout
 
 ```c
-hal_u8 queue_send_timeout(
+hal_status_t queue_send_timeout(
     queue_t HAL_XDATA * queue,
     hal_u8 data,
     hal_tick_t timeout_ticks
@@ -516,12 +516,12 @@ hal_u8 queue_send_timeout(
 | data | 要发送的数据 |
 | timeout_ticks | 超时时间 (tick 数) |
 
-**返回值:** 1=成功，0=超时
+**返回值:** `HAL_OK`=成功，`HAL_TIMEOUT`=超时或参数无效（v2.0 起统一为 `hal_status_t`）
 
 ### queue_receive_timeout
 
 ```c
-hal_u8 queue_receive_timeout(
+hal_status_t queue_receive_timeout(
     queue_t HAL_XDATA * queue,
     hal_u8 * data,
     hal_tick_t timeout_ticks
@@ -536,7 +536,7 @@ hal_u8 queue_receive_timeout(
 | data | 接收数据的输出指针 |
 | timeout_ticks | 超时时间 (tick 数) |
 
-**返回值:** 1=成功，0=超时
+**返回值:** `HAL_OK`=成功，`HAL_TIMEOUT`=超时或参数无效（v2.0 起统一为 `hal_status_t`）
 
 ### queue_empty / queue_full / queue_count
 
@@ -638,7 +638,7 @@ hal_u8 event_group_wait(
 ### event_group_wait_timeout
 
 ```c
-hal_u8 event_group_wait_timeout(
+hal_status_t event_group_wait_timeout(
     event_group_t HAL_XDATA * eg,
     hal_u8 flags,
     hal_u8 wait_all,
@@ -712,7 +712,7 @@ hal_u8 sem_give(semaphore_t HAL_XDATA * sem);
 ### sem_take_timeout
 
 ```c
-hal_u8 sem_take_timeout(
+hal_status_t sem_take_timeout(
     semaphore_t HAL_XDATA * sem,
     hal_tick_t timeout_ticks
 );
@@ -725,7 +725,7 @@ hal_u8 sem_take_timeout(
 | sem | 信号量指针 |
 | timeout_ticks | 超时时间 (tick 数) |
 
-**返回值:** 1=成功，0=超时
+**返回值:** `HAL_OK`=成功，`HAL_TIMEOUT`=超时或参数无效（v2.0 起统一为 `hal_status_t`）
 
 ### sem_count
 
@@ -774,7 +774,7 @@ hal_u8 mutex_take(mutex_t HAL_XDATA * mtx);
 ### mutex_take_timeout
 
 ```c
-hal_u8 mutex_take_timeout(
+hal_status_t mutex_take_timeout(
     mutex_t HAL_XDATA * mtx,
     hal_tick_t timeout_ticks
 );
@@ -1016,6 +1016,10 @@ hal_u8 get_num_tasks(void);
 
 - `HAL_USE_WAIT_QUEUE`：事件驱动 IPC 等待队列（8051 默认 `0`，其他平台默认 `1`）
 - `HAL_USE_STATIC_TASK`：静态栈任务创建 API（8051 默认 `0`，其他平台默认 `1`）
+- `HAL_USE_TIMER_DAEMON`：软件定时器守护任务（默认 `0`；设为 `1` 时回调不在 Tick ISR 中直接执行）
+- `HAL_USE_ASSERT`：启用 `HAL_ASSERT(expr)` 与弱符号 `hal_assert_failed()`（默认 `0`）
+- `HAL_USE_TASK_STATS`：启用 `task_get_switch_count()` 与 `kernel_get_total_switches()`（默认 `0`）
+- `HAL_USE_HARDFAULT_HOOK`：启用 STM32 可选弱符号 `HardFault_Handler` 诊断钩子（默认 `0`）
 - `HAL_USE_BASEPRI`：STM32 使用 `basepri_max` 临界区模式（默认 `0` 兼容无 `__NVIC_PRIO_BITS` 环境）
 - `HAL_USE_NEWLIB_REENT`：STM32 启用每任务 `_impure_ptr` 重入状态切换（默认关闭）
 - `HAL_USE_CUSTOM_STACK_HOOK`：8051 栈溢出时调用外部 `hal_stack_overflow_hook()`（返回后仍原地 trap）

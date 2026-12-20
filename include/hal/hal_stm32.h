@@ -344,26 +344,29 @@ typedef hal_u8    hal_bool;
  * @{
  */
 
+/** @brief 统一状态码类型 */
+typedef hal_u8 hal_status_t;
+
 /** @brief 操作成功 */
-#define HAL_OK              ((hal_u8)0x00)
+#define HAL_OK              ((hal_status_t)0x00)
 
 /** @brief 操作失败 */
-#define HAL_ERROR           ((hal_u8)0x01)
+#define HAL_ERROR           ((hal_status_t)0x01)
 
 /** @brief 资源忙 */
-#define HAL_BUSY            ((hal_u8)0x02)
+#define HAL_BUSY            ((hal_status_t)0x02)
 
 /** @brief 操作超时 */
-#define HAL_TIMEOUT         ((hal_u8)0x03)
+#define HAL_TIMEOUT         ((hal_status_t)0x03)
 
 /** @brief 无数据 */
-#define HAL_NO_DATA         ((hal_u8)0x04)
+#define HAL_NO_DATA         ((hal_status_t)0x04)
 
 /** @brief 参数无效 */
-#define HAL_INVALID_PARAM   ((hal_u8)0x05)
+#define HAL_INVALID_PARAM   ((hal_status_t)0x05)
 
 /** @brief 内存不足 */
-#define HAL_NO_MEMORY       ((hal_u8)0x06)
+#define HAL_NO_MEMORY       ((hal_status_t)0x06)
 
 /** @} */
 

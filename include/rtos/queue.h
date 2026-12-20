@@ -87,9 +87,9 @@ hal_u8 queue_receive(queue_t HAL_XDATA * queue, hal_u8 * data);
  * @param queue         队列指针
  * @param data          要发送的数据
  * @param timeout_ticks 超时时间（tick 数）
- * @return 1=成功, 0=超时
+ * @return HAL_OK=成功, HAL_TIMEOUT=超时或参数无效
  */
-hal_u8 queue_send_timeout(queue_t HAL_XDATA * queue, hal_u8 data, hal_tick_t timeout_ticks);
+hal_status_t queue_send_timeout(queue_t HAL_XDATA * queue, hal_u8 data, hal_tick_t timeout_ticks);
 
 /**
  * @brief 带超时的接收
@@ -100,9 +100,9 @@ hal_u8 queue_send_timeout(queue_t HAL_XDATA * queue, hal_u8 data, hal_tick_t tim
  * @param queue         队列指针
  * @param data          输出参数，存储读取的数据
  * @param timeout_ticks 超时时间（tick 数）
- * @return 1=成功, 0=超时
+ * @return HAL_OK=成功, HAL_TIMEOUT=超时或参数无效
  */
-hal_u8 queue_receive_timeout(queue_t HAL_XDATA * queue, hal_u8 * data, hal_tick_t timeout_ticks);
+hal_status_t queue_receive_timeout(queue_t HAL_XDATA * queue, hal_u8 * data, hal_tick_t timeout_ticks);
 
 /**
  * @brief 检查队列是否为空

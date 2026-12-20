@@ -195,7 +195,7 @@ hal_u8 mutex_take(mutex_t HAL_XDATA * mtx) {
  * @param timeout_ticks 超时时间（tick 数）
  * @return HAL_OK=成功获取, HAL_TIMEOUT=超时
  */
-hal_u8 mutex_take_timeout(mutex_t HAL_XDATA * mtx, hal_tick_t timeout_ticks) {
+hal_status_t mutex_take_timeout(mutex_t HAL_XDATA * mtx, hal_tick_t timeout_ticks) {
     if (mtx == (mutex_t HAL_XDATA *)HAL_NULL) return HAL_TIMEOUT;
 
     while (!mutex_take(mtx)) {

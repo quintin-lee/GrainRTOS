@@ -121,20 +121,20 @@ hal_u8 sem_give(semaphore_t HAL_XDATA * sem) {
  * 
  * @param sem           信号量指针
  * @param timeout_ticks 超时时间（tick 数）
- * @return 1=成功获取, 0=超时
+ * @return HAL_OK=成功获取, HAL_TIMEOUT=超时或参数无效
  */
-hal_u8 sem_take_timeout(semaphore_t HAL_XDATA * sem, hal_tick_t timeout_ticks) {
-    if (sem == (semaphore_t HAL_XDATA *)HAL_NULL) return 0;
+hal_status_t sem_take_timeout(semaphore_t HAL_XDATA * sem, hal_tick_t timeout_ticks) {
+    if (sem == (semaphore_t HAL_XDATA *)HAL_NULL) return HAL_TIMEOUT;
 #if HAL_USE_WAIT_QUEUE
     while (!sem_take(sem)) {
         hal_tick_t remaining;
-        if (timeout_ticks == 0) return 0;
+        if (timeout_ticks == 0) return HAL_TIMEOUT;
 
         ENTER_CRITICAL();
         if (sem->count > 0) {
             sem->count--;
             EXIT_CRITICAL();
-            return 1;
+            return HAL_OK;
         }
         kernel_wait_on(sem, WAIT_OBJ_SEM, timeout_ticks);
         EXIT_CRITICAL();
@@ -147,7 +147,7 @@ hal_u8 sem_take_timeout(semaphore_t HAL_XDATA * sem, hal_tick_t timeout_ticks) {
             kernel_wait_clear(current_task);
             task_table[current_task].delay_ticks = 0;
             EXIT_CRITICAL();
-            return 0;
+            return HAL_TIMEOUT;
         }
 #endif
         kernel_wait_clear(current_task);
@@ -155,18 +155,18 @@ hal_u8 sem_take_timeout(semaphore_t HAL_XDATA * sem, hal_tick_t timeout_ticks) {
         EXIT_CRITICAL();
 
         if (remaining == 0) {
-            return sem_take(sem);
+            return sem_take(sem) ? HAL_OK : HAL_TIMEOUT;
         }
         timeout_ticks = remaining;
     }
-    return 1;
+    return HAL_OK;
 #else
     while (!sem_take(sem)) {
-        if (timeout_ticks == 0) return 0;
+        if (timeout_ticks == 0) return HAL_TIMEOUT;
         task_delay(1);
         timeout_ticks--;
     }
-    return 1;
+    return HAL_OK;
 #endif
 }
 

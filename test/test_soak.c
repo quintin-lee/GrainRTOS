@@ -101,20 +101,20 @@ int main(void) {
         }
 
         if ((i % 5UL) == 0UL) {
-            CHECK(queue_send(&g_q, (hal_u8)(i & 0xFFU)) == 1, "queue_send");
-            CHECK(queue_receive(&g_q, &qval) == 1, "queue_receive");
+            CHECK(queue_send_timeout(&g_q, (hal_u8)(i & 0xFFU), 0) == HAL_OK, "queue_send_timeout");
+            CHECK(queue_receive_timeout(&g_q, &qval, 0) == HAL_OK, "queue_receive_timeout");
             CHECK(qval == (hal_u8)(i & 0xFFU), "queue data integrity");
         }
 
         if ((i % 3UL) == 0UL) {
             CHECK(sem_give(&g_sem) == 1, "sem_give");
-            CHECK(sem_take(&g_sem) == 1, "sem_take");
+            CHECK(sem_take_timeout(&g_sem, 0) == HAL_OK, "sem_take_timeout");
         }
 
         if ((i % 11UL) == 0UL) {
             event_group_set(&g_eg, 0x03);
             current_task = id_a;
-            CHECK(event_group_wait_timeout(&g_eg, 0x03, EVENT_WAIT_ALL, 0) == WAIT_OK, "event wait all");
+            CHECK(event_group_wait_timeout(&g_eg, 0x03, EVENT_WAIT_ALL, 0) == HAL_OK, "event wait all");
         }
 
         if ((i % 13UL) == 0UL) {
@@ -134,6 +134,10 @@ int main(void) {
     }
 
     CHECK(g_timer_hits == (50000UL / 10UL) + 1UL, "software timer exact firing count");
+
+    /* Verify unified HAL_TIMEOUT contract on zero-timeout empty/unavailable paths */
+    CHECK(sem_take_timeout(&g_sem, 0) == HAL_TIMEOUT, "sem_take_timeout returns HAL_TIMEOUT");
+    CHECK(queue_receive_timeout(&g_q, &qval, 0) == HAL_TIMEOUT, "queue_receive_timeout returns HAL_TIMEOUT");
 
     /* Verify HAL_TICK_BEFORE / HAL_TICKS_SINCE across wrap boundary */
     {

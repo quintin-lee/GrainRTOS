@@ -164,12 +164,12 @@ hal_u8 queue_receive(queue_t HAL_XDATA * queue, hal_u8 * data) {
  * 启用 HAL_USE_WAIT_QUEUE 时阻塞在等待队列上并由 queue_receive() 即时唤醒；
  * 否则按 1 tick 轮询等待。
  */
-hal_u8 queue_send_timeout(queue_t HAL_XDATA * queue, hal_u8 data, hal_tick_t timeout_ticks) {
-    if (queue == (queue_t HAL_XDATA *)HAL_NULL || queue->buffer == (hal_u8 HAL_XDATA *)HAL_NULL) return 0;
+hal_status_t queue_send_timeout(queue_t HAL_XDATA * queue, hal_u8 data, hal_tick_t timeout_ticks) {
+    if (queue == (queue_t HAL_XDATA *)HAL_NULL || queue->buffer == (hal_u8 HAL_XDATA *)HAL_NULL) return HAL_TIMEOUT;
 #if HAL_USE_WAIT_QUEUE
     while (!queue_send(queue, data)) {
         hal_tick_t remaining;
-        if (timeout_ticks == 0) return 0;
+        if (timeout_ticks == 0) return HAL_TIMEOUT;
 
         ENTER_CRITICAL();
         if (queue->count < queue->max_count) {
@@ -187,7 +187,7 @@ hal_u8 queue_send_timeout(queue_t HAL_XDATA * queue, hal_u8 data, hal_tick_t tim
             kernel_wait_clear(current_task);
             task_table[current_task].delay_ticks = 0;
             EXIT_CRITICAL();
-            return 0;
+            return HAL_TIMEOUT;
         }
 #endif
         kernel_wait_clear(current_task);
@@ -195,18 +195,18 @@ hal_u8 queue_send_timeout(queue_t HAL_XDATA * queue, hal_u8 data, hal_tick_t tim
         EXIT_CRITICAL();
 
         if (remaining == 0) {
-            return queue_send(queue, data);
+            return queue_send(queue, data) ? HAL_OK : HAL_TIMEOUT;
         }
         timeout_ticks = remaining;
     }
-    return 1;
+    return HAL_OK;
 #else
     while (!queue_send(queue, data)) {
-        if (timeout_ticks == 0) return 0;
+        if (timeout_ticks == 0) return HAL_TIMEOUT;
         task_delay(1);
         timeout_ticks--;
     }
-    return 1;
+    return HAL_OK;
 #endif
 }
 
@@ -216,14 +216,14 @@ hal_u8 queue_send_timeout(queue_t HAL_XDATA * queue, hal_u8 data, hal_tick_t tim
  * 启用 HAL_USE_WAIT_QUEUE 时阻塞在等待队列上并由 queue_send() 即时唤醒；
  * 否则按 1 tick 轮询等待。
  */
-hal_u8 queue_receive_timeout(queue_t HAL_XDATA * queue, hal_u8 * data, hal_tick_t timeout_ticks) {
+hal_status_t queue_receive_timeout(queue_t HAL_XDATA * queue, hal_u8 * data, hal_tick_t timeout_ticks) {
     if (queue == (queue_t HAL_XDATA *)HAL_NULL ||
         queue->buffer == (hal_u8 HAL_XDATA *)HAL_NULL ||
-        data == (hal_u8 *)HAL_NULL) return 0;
+        data == (hal_u8 *)HAL_NULL) return HAL_TIMEOUT;
 #if HAL_USE_WAIT_QUEUE
     while (!queue_receive(queue, data)) {
         hal_tick_t remaining;
-        if (timeout_ticks == 0) return 0;
+        if (timeout_ticks == 0) return HAL_TIMEOUT;
 
         ENTER_CRITICAL();
         if (queue->count > 0) {
@@ -241,7 +241,7 @@ hal_u8 queue_receive_timeout(queue_t HAL_XDATA * queue, hal_u8 * data, hal_tick_
             kernel_wait_clear(current_task);
             task_table[current_task].delay_ticks = 0;
             EXIT_CRITICAL();
-            return 0;
+            return HAL_TIMEOUT;
         }
 #endif
         kernel_wait_clear(current_task);
@@ -249,18 +249,18 @@ hal_u8 queue_receive_timeout(queue_t HAL_XDATA * queue, hal_u8 * data, hal_tick_
         EXIT_CRITICAL();
 
         if (remaining == 0) {
-            return queue_receive(queue, data);
+            return queue_receive(queue, data) ? HAL_OK : HAL_TIMEOUT;
         }
         timeout_ticks = remaining;
     }
-    return 1;
+    return HAL_OK;
 #else
     while (!queue_receive(queue, data)) {
-        if (timeout_ticks == 0) return 0;
+        if (timeout_ticks == 0) return HAL_TIMEOUT;
         task_delay(1);
         timeout_ticks--;
     }
-    return 1;
+    return HAL_OK;
 #endif
 }
 

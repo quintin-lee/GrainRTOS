@@ -185,7 +185,7 @@ hal_u8 event_group_wait(event_group_t HAL_XDATA * eg, hal_u8 flags, hal_u8 wait_
  * - 超时后 wait_eg 仍指向 eg，delay_ticks 为 0
  * - 返回 WAIT_TIMEOUT
  */
-hal_u8 event_group_wait_timeout(event_group_t HAL_XDATA * eg, hal_u8 flags, hal_u8 wait_all, hal_tick_t timeout_ticks) {
+hal_status_t event_group_wait_timeout(event_group_t HAL_XDATA * eg, hal_u8 flags, hal_u8 wait_all, hal_tick_t timeout_ticks) {
     hal_u8 set_flags;
     hal_u8 satisfied;
     hal_u8 timeout = 0;
