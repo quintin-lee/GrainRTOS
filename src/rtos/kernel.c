@@ -81,6 +81,11 @@ void kernel_init(void) {
         task_table[i].id = i;
         task_table[i].state = TASK_DELETED;
         task_table[i].priority = HAL_PRIORITY_IDLE;
+#if HAL_USE_MUTEX
+        task_table[i].base_priority = HAL_PRIORITY_IDLE;
+        task_table[i].owned_mutexes = (mutex_t HAL_XDATA *)HAL_NULL;
+        task_table[i].wait_mtx = (mutex_t HAL_XDATA *)HAL_NULL;
+#endif
         task_table[i].delay_ticks = 0;
         task_table[i].time_slice = HAL_TIME_SLICE;
         task_table[i].wait_eg = (event_group_t HAL_XDATA *)HAL_NULL;
@@ -174,6 +179,11 @@ hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_si
     task_table[i].id = i;
     task_table[i].state = TASK_READY;
     task_table[i].priority = priority;
+#if HAL_USE_MUTEX
+    task_table[i].base_priority = priority;
+    task_table[i].owned_mutexes = (mutex_t HAL_XDATA *)HAL_NULL;
+    task_table[i].wait_mtx = (mutex_t HAL_XDATA *)HAL_NULL;
+#endif
     task_table[i].delay_ticks = 0;
     task_table[i].time_slice = HAL_TIME_SLICE;
     task_table[i].wait_eg = (event_group_t HAL_XDATA *)HAL_NULL;
@@ -273,6 +283,9 @@ void task_delete(hal_task_id_t task_id) {
     ENTER_CRITICAL();
     if (IS_VALID_TASK_ID(task_id) && task_table[task_id].task_func != (task_func_t)HAL_NULL) {
         /* 正在运行的当前任务不能在切换前释放自身栈，留待槽位复用时回收 */
+#if HAL_USE_MUTEX
+        mutex_release_all_for_task(task_id);
+#endif
         if (task_id == current_task && rtos_running) {
             need_yield = 1;
         } else if (task_table[task_id].stack_base != (hal_u8 HAL_XDATA *)HAL_NULL) {
@@ -361,7 +374,12 @@ hal_priority_t task_set_priority(hal_task_id_t task_id, hal_priority_t priority)
         return HAL_PRIORITY_IDLE;
     }
     old_priority = task_table[task_id].priority;
+#if HAL_USE_MUTEX
+    task_table[task_id].base_priority = priority;
+    mutex_recalc_priority_for_task(task_id);
+#else
     task_table[task_id].priority = priority;
+#endif
     EXIT_CRITICAL();
     return old_priority;
 }

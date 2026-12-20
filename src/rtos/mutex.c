@@ -26,6 +26,61 @@
 #if HAL_USE_MUTEX
 
 /**
+ * @brief 计算任务的有效优先级（基础优先级与所有持有锁最高等待优先级的最小值）
+ *
+ * @note 必须在临界区内调用
+ */
+void mutex_recalc_priority_for_task(hal_task_id_t task_id) {
+    hal_priority_t best;
+    mutex_t HAL_XDATA * m;
+    hal_u8 guard = 0;
+
+    if (task_id == HAL_TASK_ID_INVALID || (hal_u32)task_id >= (hal_u32)num_tasks) {
+        return;
+    }
+
+    best = task_table[task_id].base_priority;
+    m = task_table[task_id].owned_mutexes;
+    while (m != (mutex_t HAL_XDATA *)HAL_NULL && guard < 16) {
+        if (m->wait_prio < best) {
+            best = m->wait_prio;
+        }
+        m = m->next_owned;
+        guard++;
+    }
+    task_table[task_id].priority = best;
+}
+
+/**
+ * @brief 沿 owner -> wait_mtx -> owner 链向上传递优先级继承
+ *
+ * @note 必须在临界区内调用；最多传播 MAX_TASKS 层防止成环死循环
+ */
+static void mutex_boost_chain(hal_task_id_t owner, hal_priority_t prio) {
+    hal_u8 depth = 0;
+
+    while (owner != HAL_TASK_ID_INVALID &&
+           (hal_u32)owner < (hal_u32)num_tasks &&
+           depth < MAX_TASKS) {
+        mutex_t HAL_XDATA * next_mtx;
+        if (prio < task_table[owner].priority) {
+            task_table[owner].priority = prio;
+        } else {
+            break;
+        }
+        next_mtx = task_table[owner].wait_mtx;
+        if (next_mtx == (mutex_t HAL_XDATA *)HAL_NULL || !next_mtx->locked) {
+            break;
+        }
+        if (prio < next_mtx->wait_prio) {
+            next_mtx->wait_prio = prio;
+        }
+        owner = next_mtx->owner;
+        depth++;
+    }
+}
+
+/**
  * @brief 初始化互斥锁
  * 
  * 设置锁为未锁定状态，清除持有者信息。
@@ -37,23 +92,19 @@ void mutex_init(mutex_t HAL_XDATA * mtx) {
     mtx->locked = 0;
     mtx->owner = HAL_TASK_ID_INVALID;
     mtx->original_priority = HAL_PRIORITY_IDLE;
+    mtx->wait_prio = 0xFF;
     mtx->wait_count = 0;
+    mtx->next_owned = (mutex_t HAL_XDATA *)HAL_NULL;
 }
 
 /**
  * @brief 获取互斥锁（非阻塞）
  * 
- * 如果锁空闲，获取并记录持有者信息。
- * 如果锁已被持有，且等待者优先级高于持有者，触发优先级继承。
+ * 如果锁空闲，获取并记录持有者信息及持有链表。
+ * 如果锁已被持有，且等待者优先级高于持有者，触发链式优先级继承。
  * 
  * @param mtx  互斥锁指针
  * @return 1=成功获取, 0=锁已被持有
- * 
- * @par 获取流程:
- * 1. 如果锁未锁定，设置 locked=1，记录 owner 和 original_priority
- * 2. 如果锁已锁定，检查等待者优先级是否高于持有者
- * 3. 如果是，提升持有者优先级（优先级继承）
- * 4. 返回获取结果
  * 
  * @note 在临界区内执行
  */
@@ -63,18 +114,24 @@ hal_u8 mutex_take(mutex_t HAL_XDATA * mtx) {
 
     ENTER_CRITICAL();
     if (!mtx->locked) {
-        /* 锁空闲，获取锁 */
+        /* 锁空闲，获取锁并加入持有链表 */
         mtx->locked = 1;
         mtx->owner = current_task;
-        mtx->original_priority = task_table[current_task].priority;
+        mtx->original_priority = task_table[current_task].base_priority;
+        mtx->wait_prio = 0xFF;
+        mtx->next_owned = task_table[current_task].owned_mutexes;
+        task_table[current_task].owned_mutexes = mtx;
         result = 1;
     } else {
-        /* 锁已被持有，检查是否需要优先级继承 */
+        /* 锁已被他人持有，记录等待优先级并沿依赖链提升持有者优先级 */
         if (mtx->owner != HAL_TASK_ID_INVALID &&
-            (hal_u32)mtx->owner < (hal_u32)num_tasks &&
-            task_table[current_task].priority < task_table[mtx->owner].priority) {
-            /* 等待者优先级更高，提升持有者优先级 */
-            task_table[mtx->owner].priority = task_table[current_task].priority;
+            mtx->owner != current_task &&
+            (hal_u32)mtx->owner < (hal_u32)num_tasks) {
+            hal_priority_t waiter_prio = task_table[current_task].priority;
+            if (waiter_prio < mtx->wait_prio) {
+                mtx->wait_prio = waiter_prio;
+            }
+            mutex_boost_chain(mtx->owner, waiter_prio);
         }
         result = 0;  /* 获取失败 */
     }
@@ -85,7 +142,7 @@ hal_u8 mutex_take(mutex_t HAL_XDATA * mtx) {
 /**
  * @brief 获取互斥锁（带超时）
  *
- * 尝试获取互斥锁，失败期间触发优先级继承并按 tick 轮询等待。
+ * 尝试获取互斥锁，失败期间登记 wait_mtx 以支持链式优先级继承并按 tick 轮询等待。
  *
  * @param mtx           互斥锁指针
  * @param timeout_ticks 超时时间（tick 数）
@@ -102,11 +159,15 @@ hal_u8 mutex_take_timeout(mutex_t HAL_XDATA * mtx, hal_tick_t timeout_ticks) {
         if (mtx->wait_count < 255) {
             mtx->wait_count++;
         }
+        task_table[current_task].wait_mtx = mtx;
         EXIT_CRITICAL();
 
         task_delay(1);
 
         ENTER_CRITICAL();
+        if (task_table[current_task].wait_mtx == mtx) {
+            task_table[current_task].wait_mtx = (mutex_t HAL_XDATA *)HAL_NULL;
+        }
         if (mtx->wait_count > 0) {
             mtx->wait_count--;
         }
@@ -120,20 +181,20 @@ hal_u8 mutex_take_timeout(mutex_t HAL_XDATA * mtx, hal_tick_t timeout_ticks) {
  * @brief 释放互斥锁
  * 
  * 只有锁的持有者才能释放锁。
- * 释放时恢复持有者的原始优先级（如果发生过优先级继承）。
+ * 释放时从持有链表摘除并依据剩余持有锁重算优先级，避免多锁覆盖或泄漏；
+ * 若发生降级或有任务正在等待，临界区外触发 task_yield()。
  * 
  * @param mtx  互斥锁指针
  * @return 1=成功释放, 0=调用者不是锁的持有者
  * 
- * @par 释放流程:
- * 1. 检查调用者是否为持有者
- * 2. 如果不是，返回失败
- * 3. 恢复原始优先级
- * 4. 清除 locked 和 owner
- * 
  * @warning 只有锁的持有者才能释放锁
  */
 hal_u8 mutex_give(mutex_t HAL_XDATA * mtx) {
+    hal_u8 need_yield = 0;
+    hal_priority_t old_prio;
+    mutex_t HAL_XDATA * curr;
+    mutex_t HAL_XDATA * prev = (mutex_t HAL_XDATA *)HAL_NULL;
+
     if (mtx == (mutex_t HAL_XDATA *)HAL_NULL) return 0;
 
     ENTER_CRITICAL();
@@ -142,12 +203,67 @@ hal_u8 mutex_give(mutex_t HAL_XDATA * mtx) {
         EXIT_CRITICAL();
         return 0;
     }
-    /* 恢复原始优先级 */
-    task_table[current_task].priority = mtx->original_priority;
+
+    /* 从当前任务的持有链表中移除该锁 */
+    curr = task_table[current_task].owned_mutexes;
+    while (curr != (mutex_t HAL_XDATA *)HAL_NULL && curr != mtx) {
+        prev = curr;
+        curr = curr->next_owned;
+    }
+    if (curr == mtx) {
+        if (prev == (mutex_t HAL_XDATA *)HAL_NULL) {
+            task_table[current_task].owned_mutexes = mtx->next_owned;
+        } else {
+            prev->next_owned = mtx->next_owned;
+        }
+    }
+
     mtx->locked = 0;
     mtx->owner = HAL_TASK_ID_INVALID;
+    mtx->wait_prio = 0xFF;
+    mtx->next_owned = (mutex_t HAL_XDATA *)HAL_NULL;
+
+    old_prio = task_table[current_task].priority;
+    mutex_recalc_priority_for_task(current_task);
+
+    if (mtx->wait_count > 0 || task_table[current_task].priority > old_prio) {
+        need_yield = 1;
+    }
     EXIT_CRITICAL();
+
+    if (need_yield && rtos_running) {
+        task_yield();
+    }
     return 1;
+}
+
+/**
+ * @brief 释放指定任务持有的所有互斥锁（防止 task_delete 导致死锁）
+ *
+ * @note 必须在临界区内调用
+ */
+void mutex_release_all_for_task(hal_task_id_t task_id) {
+    mutex_t HAL_XDATA * m;
+    hal_u8 guard = 0;
+
+    if (task_id == HAL_TASK_ID_INVALID || (hal_u32)task_id >= (hal_u32)num_tasks) {
+        return;
+    }
+
+    m = task_table[task_id].owned_mutexes;
+    task_table[task_id].owned_mutexes = (mutex_t HAL_XDATA *)HAL_NULL;
+    task_table[task_id].wait_mtx = (mutex_t HAL_XDATA *)HAL_NULL;
+
+    while (m != (mutex_t HAL_XDATA *)HAL_NULL && guard < 16) {
+        mutex_t HAL_XDATA * next = m->next_owned;
+        m->locked = 0;
+        m->owner = HAL_TASK_ID_INVALID;
+        m->wait_prio = 0xFF;
+        m->next_owned = (mutex_t HAL_XDATA *)HAL_NULL;
+        m = next;
+        guard++;
+    }
+    task_table[task_id].priority = task_table[task_id].base_priority;
 }
 
 /**

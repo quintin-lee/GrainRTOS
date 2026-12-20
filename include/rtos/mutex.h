@@ -25,17 +25,19 @@
 #include "kernel.h"
 
 /**
- * @struct mutex_t
+ * @struct mutex_s
  * @brief 互斥锁控制结构
  * 
- * 包含锁状态、持有者信息和优先级继承所需的字段。
+ * 包含锁状态、持有者信息和多锁/链式优先级继承所需的字段。
  */
-typedef struct {
-    hal_u8 locked;                      ///< 锁状态：0=未锁定, 1=已锁定
-    hal_task_id_t owner;                ///< 持有锁的任务 ID
-    hal_priority_t original_priority;   ///< 持有者的原始优先级（用于优先级继承后恢复）
-    hal_u8 wait_count;                  ///< 等待该锁的任务数量
-} mutex_t;
+struct mutex_s {
+    hal_u8 locked;                        ///< 锁状态：0=未锁定, 1=已锁定
+    hal_task_id_t owner;                  ///< 持有锁的任务 ID
+    hal_priority_t original_priority;     ///< 获取时持有者的基础优先级（兼容旧字段）
+    hal_priority_t wait_prio;             ///< 等待该锁的最高优先级（0xFF 表示无提权等待者）
+    hal_u8 wait_count;                    ///< 等待该锁的任务数量
+    struct mutex_s HAL_XDATA * next_owned; ///< 同一持有者持有的下一个互斥锁
+};
 
 /**
  * @defgroup mutex_api 互斥锁 API

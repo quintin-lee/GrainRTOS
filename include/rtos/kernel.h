@@ -92,6 +92,10 @@ typedef struct {
 /** @brief 任务函数指针类型，指向无参数无返回值的任务入口函数 */
 typedef hal_func_ptr_t task_func_t;
 
+#if HAL_USE_MUTEX
+typedef struct mutex_s mutex_t;
+#endif
+
 /**
  * @struct tcb_t
  * @brief 任务控制块 (Task Control Block)
@@ -107,7 +111,12 @@ typedef hal_func_ptr_t task_func_t;
 typedef struct {
     hal_task_id_t id;                ///< 任务唯一标识符（task_table 中的索引）
     hal_u8 state;                    ///< 当前任务状态（见 @ref task_states）
-    hal_priority_t priority;         ///< 任务优先级（数值越小优先级越高）
+    hal_priority_t priority;         ///< 任务有效优先级（含优先级继承，数值越小优先级越高）
+#if HAL_USE_MUTEX
+    hal_priority_t base_priority;    ///< 任务基础优先级（不受优先级继承影响）
+    mutex_t HAL_XDATA * owned_mutexes; ///< 当前任务持有的互斥锁链表头
+    mutex_t HAL_XDATA * wait_mtx;    ///< 当前正在等待的互斥锁（用于链式优先级继承）
+#endif
     hal_tick_t delay_ticks;          ///< 剩余延时 ticks，为 0 时任务从等待态转为就绪态
     hal_tick_t time_slice;           ///< 时间片轮转剩余 ticks，用于同级任务公平调度
     event_group_t HAL_XDATA * wait_eg;      ///< 等待的事件标志组指针（NULL 表示未等待事件）
@@ -285,6 +294,14 @@ hal_u8 get_task_state(hal_task_id_t task_id);
  * @return 已创建的任务数量（包括已删除但未复用的槽位）
  */
 hal_u8 get_num_tasks(void);
+
+#if HAL_USE_MUTEX
+/** @brief 释放指定任务持有的全部互斥锁（供 task_delete() 内部调用） */
+void mutex_release_all_for_task(hal_task_id_t task_id);
+
+/** @brief 根据基础优先级与持有锁列表重新计算有效优先级 */
+void mutex_recalc_priority_for_task(hal_task_id_t task_id);
+#endif
 
 /** @} */
 

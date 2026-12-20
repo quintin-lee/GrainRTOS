@@ -21,6 +21,7 @@
 #include "rtos/queue.h"
 #include "rtos/semaphore.h"
 #include "rtos/event.h"
+#include "rtos/mutex.h"
 #include "rtos/software_timer.h"
 
 /* ============================================================
@@ -563,3 +564,88 @@ void test_stress_many_tasks(void) {
     TEST_ASSERT(get_num_tasks() == 4, "All 4 tasks exist");
     TEST_ASSERT(task_table[id3].priority == HAL_PRIORITY_HIGH, "Task 3 has high priority");
 }
+
+#if HAL_USE_MUTEX
+/* --- Test 15: Mutex multi-lock PI, chained PI, set_priority, delete safety, yield --- */
+void test_mutex_multilock_chain_and_delete(void) {
+    TEST_CASE("Test 15: Mutex Multi-Lock / Chained PI / Delete Safety");
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+    reset_state();
+
+    mutex_t HAL_XDATA m1;
+    mutex_t HAL_XDATA m2;
+    mutex_init(&m1);
+    mutex_init(&m2);
+
+    hal_task_id_t id_low  = task_create(dummy_task_a, HAL_PRIORITY_LOW, 32);
+    hal_task_id_t id_mid  = task_create(dummy_task_b, HAL_PRIORITY_NORMAL, 32);
+    hal_task_id_t id_high = task_create(dummy_task_c, HAL_PRIORITY_HIGH, 32);
+
+    /* 1. Multi-lock out-of-order release */
+    current_task = id_low;
+    task_table[id_low].state = TASK_RUNNING;
+    TEST_ASSERT(mutex_take(&m1) == 1, "Low takes m1");
+    TEST_ASSERT(mutex_take(&m2) == 1, "Low takes m2");
+
+    current_task = id_mid;
+    task_table[id_mid].state = TASK_RUNNING;
+    task_table[id_low].state = TASK_READY;
+    TEST_ASSERT(mutex_take(&m1) == 0, "Mid blocked on m1");
+    TEST_ASSERT(task_table[id_low].priority == HAL_PRIORITY_NORMAL, "Low boosted to NORMAL via m1");
+
+    current_task = id_high;
+    task_table[id_high].state = TASK_RUNNING;
+    task_table[id_mid].state = TASK_READY;
+    TEST_ASSERT(mutex_take(&m2) == 0, "High blocked on m2");
+    TEST_ASSERT(task_table[id_low].priority == HAL_PRIORITY_HIGH, "Low boosted to HIGH via m2");
+
+    /* Change base_priority while holding boosted lock: effective remains HIGH */
+    current_task = id_low;
+    task_table[id_low].state = TASK_RUNNING;
+    task_set_priority(id_low, HAL_PRIORITY_IDLE);
+    TEST_ASSERT(task_table[id_low].priority == HAL_PRIORITY_HIGH, "Effective prio stays HIGH while holding m2");
+
+    /* Release m2 first -> must drop to NORMAL (still holding m1 waited by Mid), not IDLE */
+    rtos_running = 0;
+    TEST_ASSERT(mutex_give(&m2) == 1, "Low gives m2");
+    TEST_ASSERT(task_table[id_low].priority == HAL_PRIORITY_NORMAL, "Low drops to NORMAL (m1 still waited)");
+
+    /* Release m1 -> must restore new base_priority (IDLE) */
+    TEST_ASSERT(mutex_give(&m1) == 1, "Low gives m1");
+    TEST_ASSERT(task_table[id_low].priority == HAL_PRIORITY_IDLE, "Low restores updated base prio IDLE");
+
+    /* 2. Chained priority inheritance: High -> m2 -> Mid -> m1 -> Low */
+    task_set_priority(id_low, HAL_PRIORITY_LOW);
+    current_task = id_low;
+    task_table[id_low].state = TASK_RUNNING;
+    TEST_ASSERT(mutex_take(&m1) == 1, "Low takes m1 for chain");
+
+    current_task = id_mid;
+    task_table[id_mid].state = TASK_RUNNING;
+    TEST_ASSERT(mutex_take(&m2) == 1, "Mid takes m2 for chain");
+    TEST_ASSERT(mutex_take(&m1) == 0, "Mid blocked on m1");
+    task_table[id_mid].wait_mtx = &m1;
+
+    current_task = id_high;
+    task_table[id_high].state = TASK_RUNNING;
+    TEST_ASSERT(mutex_take(&m2) == 0, "High blocked on m2");
+    TEST_ASSERT(task_table[id_mid].priority == HAL_PRIORITY_HIGH, "Chain boosts Mid to HIGH");
+    TEST_ASSERT(task_table[id_low].priority == HAL_PRIORITY_HIGH, "Chain boosts Low to HIGH");
+
+    /* 3. task_delete() releases all held mutexes */
+    task_delete(id_mid);
+    TEST_ASSERT(!mutex_is_locked(&m2), "m2 auto-released when owner deleted");
+    TEST_ASSERT(mutex_get_owner(&m2) == HAL_TASK_ID_INVALID, "m2 owner cleared on delete");
+
+    /* 4. mutex_give() triggers immediate yield when boosted task releases lock */
+    current_task = id_low;
+    task_table[id_low].state = TASK_RUNNING;
+    task_table[id_high].state = TASK_READY;
+    rtos_running = 1;
+    TEST_ASSERT(mutex_give(&m1) == 1, "Low gives m1 with rtos_running=1");
+    TEST_ASSERT(task_table[id_low].priority == HAL_PRIORITY_LOW, "Low restored after release");
+    TEST_ASSERT(current_task == id_high, "Yielded immediately to HIGH task");
+}
+#endif

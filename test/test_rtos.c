@@ -2934,6 +2934,9 @@ extern void test_priority_event_combination(void);
 extern void test_timer_with_task_delay(void);
 #endif
 extern void test_stress_many_tasks(void);
+#if HAL_USE_MUTEX
+extern void test_mutex_multilock_chain_and_delete(void);
+#endif
 
 // ============================================================
 // Main
@@ -3104,6 +3107,9 @@ int main(void) {
     test_timer_with_task_delay();
 #endif
     test_stress_many_tasks();
+#if HAL_USE_MUTEX
+    test_mutex_multilock_chain_and_delete();
+#endif
 
     return test_finish();
 }
