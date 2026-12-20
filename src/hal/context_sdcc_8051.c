@@ -38,6 +38,7 @@ volatile hal_u8 HAL_DATA hal_next_len = 0;
 volatile hal_u16 HAL_DATA hal_next_xptr = 0;
 volatile hal_u8 HAL_DATA hal_yield_ea = 0;
 volatile hal_u8 HAL_DATA hal_in_idle_wait = 0;
+volatile hal_u8 HAL_DATA hal_in_isr = 0;
 
 extern volatile unsigned char hal_critical_depth;
 extern volatile unsigned char hal_saved_irq;
@@ -95,8 +96,13 @@ void hal_sdcc_save_and_schedule(void) {
     scheduler();
 
     /* If no task is runnable (all waiting/suspended), wait with interrupts
-     * enabled until Timer0 wakes a task instead of returning into a waiting task. */
+     * enabled until Timer0 wakes a task — NEVER inside Timer0 ISR, where
+     * RETI is required before the next tick interrupt can fire. */
     if (current_task < num_tasks && task_table[current_task].state != TASK_RUNNING) {
+        if (hal_in_isr) {
+            hal_next_len = 0;
+            return;
+        }
         hal_in_idle_wait = 1;
         EA = 1;
         while (task_table[current_task].state != TASK_RUNNING) {

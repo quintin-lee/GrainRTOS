@@ -360,18 +360,31 @@ void test_event_timeout(void) {
     TEST_ASSERT(task_table[id].state == TASK_WAITING, "Task blocked waiting");
     TEST_ASSERT(task_table[id].delay_ticks == 3, "Timeout set to 3 ticks");
     
-    /* Simulate timeout - after 3 ticks, delay_ticks reaches 0 */
-    sim_ticks(3);
-    
-    /* Task should be ready to run again (scheduler will pick it) */
-    /* Note: The actual state change to READY happens when task is rescheduled */
+    /* First 2 ticks: task must still be waiting */
+    sim_ticks(2);
+    TEST_ASSERT(task_table[id].delay_ticks == 1, "Delay decremented to 1");
+    TEST_ASSERT(task_table[id].state == TASK_WAITING, "Task still WAITING before expiry");
+
+    /* 3rd tick expires delay and wakes task to READY before scheduler runs */
+    host_test_tick();
     TEST_ASSERT(task_table[id].delay_ticks == 0, "Delay expired");
-    
-    /* Force scheduler to run - task should be picked */
-    current_task = id;
-    task_table[id].state = TASK_READY;
+    TEST_ASSERT(task_table[id].state == TASK_READY, "Task woken to READY on timeout");
+    TEST_ASSERT(task_table[id].wait_eg == &eg, "wait_eg preserved for timeout check");
+
     scheduler();
     TEST_ASSERT(current_task == id, "Task scheduled after timeout");
+    TEST_ASSERT(task_table[id].state == TASK_RUNNING, "Task transitioned to RUNNING");
+
+    /* Zero timeout returns immediately without blocking */
+    hal_u8 zero_res = event_group_wait_timeout(&eg, 0x01, EVENT_WAIT_ANY, 0);
+    TEST_ASSERT(zero_res == WAIT_TIMEOUT, "Zero timeout returns WAIT_TIMEOUT");
+    TEST_ASSERT(task_table[id].state == TASK_RUNNING, "Zero timeout does not block");
+
+    /* Invalid task_create inputs rejected */
+    TEST_ASSERT(task_create(NULL, HAL_PRIORITY_NORMAL, 32) == HAL_TASK_ID_INVALID,
+                "NULL task_func rejected");
+    TEST_ASSERT(task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 8) == HAL_TASK_ID_INVALID,
+                "Undersized stack rejected");
 }
 
 /* ============================================================

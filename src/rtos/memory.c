@@ -29,7 +29,8 @@
 #include "rtos/memory.h"
 
 #if defined(STM32F103xB) || defined(STM32F407xx) || defined(__ARMCC_VERSION) || defined(HOST_TEST)
-#define HAL_MEM_ALIGN 4U
+#include <stdint.h>
+#define HAL_MEM_ALIGN (sizeof(hal_ptr_t))
 #define MEM_ALIGN_UP(n) (((n) + (HAL_MEM_ALIGN - 1U)) & ~(HAL_MEM_ALIGN - 1U))
 #else
 #define MEM_ALIGN_UP(n) (n)
@@ -62,6 +63,21 @@ static mem_block_t HAL_XDATA * first_block = (mem_block_t HAL_XDATA *)HAL_NULL;
  */
 void mem_init(hal_u8 HAL_XDATA * mem_pool, hal_size_t size) {
     hal_enter_critical();
+#ifdef HAL_MEM_ALIGN
+    if (mem_pool != (hal_u8 HAL_XDATA *)HAL_NULL) {
+        uintptr_t addr = (uintptr_t)mem_pool;
+        uintptr_t rem = addr & (HAL_MEM_ALIGN - 1U);
+        if (rem != 0) {
+            hal_size_t pad = (hal_size_t)(HAL_MEM_ALIGN - rem);
+            if (size <= pad) {
+                size = 0;
+            } else {
+                mem_pool += pad;
+                size -= pad;
+            }
+        }
+    }
+#endif
     if (mem_pool == (hal_u8 HAL_XDATA *)HAL_NULL || size <= sizeof(mem_block_t)) {
         pool_start = (hal_u8 HAL_XDATA *)HAL_NULL;
         pool_size = 0;
@@ -114,8 +130,9 @@ hal_ptr_t mem_alloc(hal_size_t size) {
     while (block != (mem_block_t HAL_XDATA *)HAL_NULL) {
         if (block->is_free && block->size >= aligned_size) {
             /* 找到合适的块 */
-            /* 如果剩余空间足够创建一个新块，则分割 */
-            if (block->size > aligned_size + sizeof(mem_block_t)) {
+            /* 如果剩余空间足够创建一个新块，则分割（避免加法溢出） */
+            if (block->size > sizeof(mem_block_t) &&
+                block->size - sizeof(mem_block_t) > aligned_size) {
                 new_block = (mem_block_t HAL_XDATA *)((hal_u8 HAL_XDATA *)block + sizeof(mem_block_t) + aligned_size);
                 new_block->size = block->size - aligned_size - sizeof(mem_block_t);
                 new_block->is_free = 1;

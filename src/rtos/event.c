@@ -33,6 +33,7 @@
  * @param eg  事件标志组指针
  */
 void event_group_init(event_group_t HAL_XDATA * eg) {
+    if (eg == (event_group_t HAL_XDATA *)HAL_NULL) return;
     eg->flags = 0;
 }
 
@@ -72,6 +73,7 @@ void event_group_set(event_group_t HAL_XDATA * eg, hal_u8 flags) {
             if (ok) {
                 flags_to_clear |= set;
                 task_table[i].wait_eg_flags = set;  /* 暂存唤醒时命中的标志 */
+                task_table[i].delay_ticks = 0;
                 task_table[i].state = TASK_READY;
                 task_table[i].wait_eg = (event_group_t HAL_XDATA *)HAL_NULL;
             }
@@ -92,6 +94,7 @@ void event_group_set(event_group_t HAL_XDATA * eg, hal_u8 flags) {
  * @note 在临界区内执行
  */
 void event_group_clear(event_group_t HAL_XDATA * eg, hal_u8 flags) {
+    if (eg == (event_group_t HAL_XDATA *)HAL_NULL) return;
     ENTER_CRITICAL();
     eg->flags &= ~flags;
     EXIT_CRITICAL();
@@ -189,6 +192,11 @@ hal_u8 event_group_wait_timeout(event_group_t HAL_XDATA * eg, hal_u8 flags, hal_
         eg->flags &= ~set_flags;
         EXIT_CRITICAL();
         return WAIT_OK;
+    }
+
+    if (timeout_ticks == 0) {
+        EXIT_CRITICAL();
+        return WAIT_TIMEOUT;
     }
 
     /* 设置等待条件并进入等待态 */

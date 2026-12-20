@@ -119,11 +119,15 @@ void kernel_init(void) {
  * 7. 退出临界区
  * 
  * @note 该函数在临界区内执行，保证原子性
- * @warning 栈大小应至少能容纳上下文帧（约 13 字节）
+ * @warning 栈大小应至少能容纳上下文帧（SDCC 8051 为 16 字节）
  */
 hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_size_t stack_size) {
     hal_u8 i;
     hal_u8 HAL_XDATA * stack;
+
+    if (task_func == (task_func_t)HAL_NULL || stack_size < 16) {
+        return HAL_TASK_ID_INVALID;
+    }
 
     ENTER_CRITICAL();
 
@@ -164,7 +168,7 @@ hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_si
 
     /* 栈指针默认值（STM32 已在 hal_context_init_stack 中写入对齐后的 PSP） */
 #if defined(HOST_TEST) || defined(__SDCC) || defined(SDCC) || defined(__KEIL__) || defined(__C51__) || defined(__IAR__)
-    task_table[i].stack_ptr = stack + stack_size - 1 - 12;
+    task_table[i].stack_ptr = stack + stack_size - 16;
 #endif
     task_table[i].stack_size = stack_size;
     task_table[i].id = i;

@@ -52,8 +52,8 @@ void timer_process_ticks(void) {
     for (i = 0; i < num_tasks; i++) {
         if (task_table[i].state == TASK_WAITING && task_table[i].delay_ticks > 0) {
             task_table[i].delay_ticks--;
-            /* 延时到期且未等待事件组，唤醒任务 */
-            if (task_table[i].delay_ticks == 0 && task_table[i].wait_eg == (event_group_t HAL_XDATA *)HAL_NULL) {
+            /* 延时到期即唤醒（若仍在等待事件组，保留 wait_eg 供超时判定） */
+            if (task_table[i].delay_ticks == 0) {
                 task_table[i].state = TASK_READY;
             }
         }
@@ -70,6 +70,7 @@ extern volatile hal_u8 HAL_DATA hal_swap_sp;
 extern volatile hal_u8 HAL_DATA hal_next_len;
 extern volatile hal_u16 HAL_DATA hal_next_xptr;
 extern volatile hal_u8 HAL_DATA hal_in_idle_wait;
+extern volatile hal_u8 HAL_DATA hal_in_isr;
 extern void hal_sdcc_save_and_schedule(void);
 
 /* 8051 tick processing helper (called from naked timer0_isr) */
@@ -116,7 +117,9 @@ void timer0_isr(void) HAL_INTERRUPT HAL_ISR_TIMER0 __naked {
         jc   0009$
 
         mov  _hal_swap_sp, sp
+        mov  _hal_in_isr, #1
         lcall _hal_sdcc_save_and_schedule
+        mov  _hal_in_isr, #0
 
         mov  a, _hal_next_len
         jz   0009$
