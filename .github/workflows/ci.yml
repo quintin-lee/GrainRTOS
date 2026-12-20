@@ -32,6 +32,11 @@ jobs:
           HOST_TEST_FLAGS: "-DHOST_TEST -DHAL_USE_MUTEX=1 -DHAL_USE_SEMAPHORE=1 -DHAL_USE_EVENT=1 -DHAL_USE_QUEUE=1 -DHAL_USE_SOFTWARE_TIMER=1 -DHAL_USE_TIMER_DAEMON=1 -DHAL_USE_STACK_CANARY=1 -DHAL_TIME_SLICE=3"
         run: bash scripts/run_host_tests.sh
 
+      - name: Run host soak / stress test (50,000 ticks + ASAN/UBSAN)
+        env:
+          HOST_SANITIZE: "1"
+        run: bash scripts/run_soak_test.sh
+
   sdcc-8051:
     name: SDCC 8051 Build & Size Gate
     runs-on: ubuntu-latest
