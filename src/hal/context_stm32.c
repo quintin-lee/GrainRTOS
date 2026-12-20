@@ -15,19 +15,20 @@
  * Hardware automatically stacks: R0, R1, R2, R3, R12, LR, PC, xPSR
  * Software stacks: R4-R11 (8 words below hardware frame)
  *
- * Descending Cortex-M initial task stack frame (16 words = 64 bytes):
- *   sp[15] xPSR = 0x01000000 (Thumb bit)
- *   sp[14] PC   = task_func
- *   sp[13] LR   = 0xFFFFFFFD (EXC_RETURN: Thread mode, PSP)
- *   sp[12] R12  = 0
- *   sp[11] R3   = 0
- *   sp[10] R2   = 0
- *   sp[9]  R1   = 0
- *   sp[8]  R0   = 0
- *   sp[7..0] R11..R4 = 0
+ * Descending Cortex-M initial task stack frame (17 words = 68 bytes):
+ *   sp[16] xPSR       = 0x01000000 (Thumb bit)
+ *   sp[15] PC         = task_func
+ *   sp[14] LR         = 0xFFFFFFFD (task return EXC_RETURN)
+ *   sp[13] R12        = 0
+ *   sp[12] R3         = 0
+ *   sp[11] R2         = 0
+ *   sp[10] R1         = 0
+ *   sp[9]  R0         = 0
+ *   sp[8]  EXC_RETURN = 0xFFFFFFFD (software-saved per-task Thread+PSP, no FP)
+ *   sp[7..0] R11..R4  = 0
  */
 
-#define STM32_INIT_FRAME_WORDS 16
+#define STM32_INIT_FRAME_WORDS 17
 
 /* No-op: hardware + PendSV handle save/restore atomically. */
 void hal_context_save(void) {
@@ -104,7 +105,8 @@ void hal_context_init_stack(hal_u8 HAL_XDATA * stack, hal_size_t stack_size, hal
     *(--sp) = 0x00000000UL;          /* R1 */
     *(--sp) = 0x00000000UL;          /* R0 */
 
-    /* Software-saved callee registers R11..R4 */
+    /* Software-saved per-task EXC_RETURN + callee registers R11..R4 */
+    *(--sp) = 0xFFFFFFFDUL;          /* EXC_RETURN (Thread mode, PSP, no FPU context) */
     for (i = 0; i < 8; i++) {
         *(--sp) = 0x00000000UL;
     }
@@ -121,7 +123,9 @@ void hal_context_init_stack(hal_u8 HAL_XDATA * stack, hal_size_t stack_size, hal
 /* ============================================================
  * PendSV Handler (actual context switch, pure naked ASM)
  * ============================================================
- * Saves EXC_RETURN (LR) on MSP while calling hal_stm32_switch_context().
+ * Saves each task's own EXC_RETURN (LR) on its PSP alongside R4-R11 so that
+ * Cortex-M4F tasks with and without active FPU frames switch safely.
+ * Uses push/pop {r3, lr} around the C call to keep MSP 8-byte AAPCS-aligned.
  */
 HAL_NAKED void PendSV_Handler(void) {
     __asm volatile(
@@ -132,13 +136,13 @@ HAL_NAKED void PendSV_Handler(void) {
         "it eq\n"
         "vstmdbeq r0!, {s16-s31}\n"
 #endif
-        "stmdb r0!, {r4-r11}\n"
+        "stmdb r0!, {r4-r11, lr}\n"
         "1:\n"
-        "push {lr}\n"
+        "push {r3, lr}\n"
         "bl hal_stm32_switch_context\n"
-        "pop {lr}\n"
+        "pop {r3, lr}\n"
         "cbz r0, 2f\n"
-        "ldmia r0!, {r4-r11}\n"
+        "ldmia r0!, {r4-r11, lr}\n"
 #if defined(__FPU_PRESENT) && (__FPU_PRESENT == 1U) && defined(__FPU_USED) && (__FPU_USED == 1U)
         "tst lr, #0x10\n"
         "it eq\n"
