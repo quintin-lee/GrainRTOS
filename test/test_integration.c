@@ -948,6 +948,59 @@ void test_mutex_pi_chain_rollback(void) {
     mutex_cancel_wait_for_task(id_high);
     mutex_cancel_wait_for_task(id_mid);
 }
+
+/* --- Test 15d: New owner must inherit priority from still-waiting tasks --- */
+void test_mutex_acquire_keeps_pi_for_waiters(void) {
+    TEST_CASE("Test 15d: Mutex Acquisition Keeps PI For Still-Waiting Tasks");
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+    reset_state();
+
+    mutex_t HAL_XDATA mtx;
+    mutex_init(&mtx);
+
+    hal_task_id_t id_low  = task_create(dummy_task_a, HAL_PRIORITY_LOW, 32);
+    hal_task_id_t id_mid  = task_create(dummy_task_b, HAL_PRIORITY_NORMAL, 32);
+    hal_task_id_t id_high = task_create(dummy_task_c, HAL_PRIORITY_HIGH, 32);
+
+    rtos_running = 0;
+    current_task = id_low;
+    task_table[id_low].state = TASK_RUNNING;
+    TEST_ASSERT(mutex_take(&mtx) == 1, "Low takes mutex");
+
+    /* High blocks on the mutex: low inherits HIGH. */
+    current_task = id_high;
+    task_table[id_high].state = TASK_RUNNING;
+    TEST_ASSERT(mutex_take(&mtx) == 0, "High waits on mutex");
+    task_table[id_high].state = TASK_WAITING;
+    task_table[id_high].wait_mtx = &mtx;
+    mtx.wait_count = 1;
+    TEST_ASSERT(task_table[id_low].priority == HAL_PRIORITY_HIGH,
+                "Low inherits HIGH while High waits");
+
+    /* Low releases before High is woken (matches WAIT_QUEUE=0 polling path). */
+    current_task = id_low;
+    task_table[id_low].state = TASK_RUNNING;
+    TEST_ASSERT(mutex_give(&mtx) == 1, "Low releases mutex");
+    TEST_ASSERT(task_table[id_low].priority == HAL_PRIORITY_LOW,
+                "Low restores base priority on release");
+
+    /* Mid acquires the unlocked mutex while High is still registered WAITING. */
+    current_task = id_mid;
+    task_table[id_mid].state = TASK_RUNNING;
+    TEST_ASSERT(mutex_take(&mtx) == 1, "Mid acquires released mutex");
+    TEST_ASSERT(mtx.wait_prio == HAL_PRIORITY_HIGH,
+                "Acquired mutex rescans still-waiting HIGH task");
+    TEST_ASSERT(task_table[id_mid].priority == HAL_PRIORITY_HIGH,
+                "New owner inherits HIGH priority");
+
+    mutex_cancel_wait_for_task(id_high);
+    TEST_ASSERT(mtx.wait_prio == 0xFF,
+                "Cancelling waiter clears wait_prio on locked mutex");
+    TEST_ASSERT(task_table[id_mid].priority == HAL_PRIORITY_NORMAL,
+                "New owner drops back after waiter cancels");
+}
 #endif
 
 #if HAL_USE_WAIT_QUEUE && HAL_USE_SEMAPHORE && HAL_USE_QUEUE && HAL_USE_MUTEX
@@ -1098,7 +1151,7 @@ void test_review_regression_guards(void) {
     TEST_ASSERT(sw_timer_get_state(0) == TIMER_STATE_UNUSED, "sw_timer_stop keeps UNUSED slot");
 #endif
 
-#if HAL_USE_MUTEX && HAL_USE_WAIT_QUEUE
+#if HAL_USE_MUTEX
     /* 4. task_set_priority on waiting mutex task propagates PI; deleting waiter decrements wait_count */
     mutex_t HAL_XDATA mtx;
     mutex_init(&mtx);

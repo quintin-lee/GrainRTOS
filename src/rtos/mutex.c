@@ -143,7 +143,6 @@ void mutex_cancel_wait_for_task(hal_task_id_t task_id) {
     mutex_recalc_wait_prio(waiting);
 }
 
-#if HAL_USE_WAIT_QUEUE
 void mutex_on_waiter_priority_changed(hal_task_id_t task_id) {
     mutex_t HAL_XDATA * waiting;
 
@@ -161,7 +160,6 @@ void mutex_on_waiter_priority_changed(hal_task_id_t task_id) {
         mutex_boost_chain(waiting->owner, waiting->wait_prio);
     }
 }
-#endif
 
 /**
  * @brief 初始化互斥锁
@@ -196,12 +194,14 @@ hal_u8 mutex_take(mutex_t HAL_XDATA * mtx) {
 
     ENTER_CRITICAL();
     if (!mtx->locked) {
-        /* 锁空闲，获取锁并加入持有链表 */
+        /* 锁空闲，获取锁并加入持有链表；仍登记在等待链上的任务可能尚未被唤醒，
+         * 必须重新扫描并继承其优先级，避免 WAIT_QUEUE=0 轮询窗口内丢失 PI。 */
         mtx->locked = 1;
         mtx->owner = current_task;
         mtx->wait_prio = 0xFF;
         mtx->next_owned = task_table[current_task].owned_mutexes;
         task_table[current_task].owned_mutexes = mtx;
+        mutex_recalc_wait_prio(mtx);
         result = 1;
     } else {
         /* 锁已被他人持有，记录等待优先级并沿依赖链提升持有者优先级 */

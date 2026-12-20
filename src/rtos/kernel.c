@@ -620,9 +620,7 @@ hal_priority_t task_set_priority(hal_task_id_t task_id, hal_priority_t priority)
 #if HAL_USE_MUTEX
     task_table[task_id].base_priority = priority;
     mutex_recalc_priority_for_task(task_id);
-#if HAL_USE_WAIT_QUEUE
     mutex_on_waiter_priority_changed(task_id);
-#endif
 #else
     task_table[task_id].priority = priority;
 #endif

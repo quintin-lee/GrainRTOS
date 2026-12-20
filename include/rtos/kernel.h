@@ -384,7 +384,7 @@ void mutex_recalc_priority_for_task(hal_task_id_t task_id);
 /** @brief 取消指定任务的互斥锁等待登记并重算相关 PI（供内核生命周期管理调用） */
 void mutex_cancel_wait_for_task(hal_task_id_t task_id);
 
-#if HAL_USE_WAIT_QUEUE
+#if HAL_USE_MUTEX
 /** @brief 等待者优先级变化后同步更新其等待锁的继承优先级 */
 void mutex_on_waiter_priority_changed(hal_task_id_t task_id);
 #endif

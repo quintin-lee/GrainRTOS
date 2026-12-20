@@ -3070,6 +3070,7 @@ extern void test_stress_many_tasks(void);
 extern void test_mutex_multilock_chain_and_delete(void);
 extern void test_mutex_timeout_and_wait_cleanup(void);
 extern void test_mutex_pi_chain_rollback(void);
+void test_mutex_acquire_keeps_pi_for_waiters(void);
 #endif
 #if HAL_USE_WAIT_QUEUE && HAL_USE_SEMAPHORE && HAL_USE_QUEUE && HAL_USE_MUTEX
 extern void test_wait_queue_and_null_guards(void);
@@ -3258,6 +3259,7 @@ int main(void) {
     test_mutex_multilock_chain_and_delete();
     test_mutex_timeout_and_wait_cleanup();
     test_mutex_pi_chain_rollback();
+    test_mutex_acquire_keeps_pi_for_waiters();
 #endif
 #if HAL_USE_WAIT_QUEUE && HAL_USE_SEMAPHORE && HAL_USE_QUEUE && HAL_USE_MUTEX
     test_wait_queue_and_null_guards();
