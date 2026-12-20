@@ -50,7 +50,7 @@ declare -A CONFIG_DEFAULTS=(
     ["HAL_FOSC"]="11059200"
     ["HAL_TICK_HZ"]="100"
     ["HAL_MAX_TASKS"]="4"
-    ["HAL_MEM_POOL_SIZE"]="64"
+    ["HAL_MEM_POOL_SIZE"]="128"
     ["HAL_STACK_SIZE"]="32"
     ["HAL_USE_QUEUE"]="0"
     ["HAL_USE_EVENT"]="0"
@@ -68,7 +68,7 @@ declare -A CONFIG_DEFAULTS=(
     ["HAL_USE_ASSERT"]="0"
     ["HAL_USE_TASK_STATS"]="0"
     ["HAL_USE_HARDFAULT_HOOK"]="0"
-    ["HAL_TIME_SLICE"]="5"
+    ["HAL_TIME_SLICE"]="0"
 )
 
 # Platform-specific defaults
@@ -76,7 +76,7 @@ declare -A PLATFORM_DEFAULTS_8051=(
     ["HAL_FOSC"]="11059200"
     ["HAL_TICK_HZ"]="100"
     ["HAL_MAX_TASKS"]="4"
-    ["HAL_MEM_POOL_SIZE"]="64"
+    ["HAL_MEM_POOL_SIZE"]="128"
     ["HAL_STACK_SIZE"]="32"
     ["HAL_USE_QUEUE"]="0"
     ["HAL_USE_EVENT"]="0"

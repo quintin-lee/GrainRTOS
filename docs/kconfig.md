@@ -72,7 +72,7 @@ GrainRTOS 提供基于 `dialog` 的 TUI 配置系统，支持按平台和场景�
 │  System clock (Hz):     [11059200            ]   │
 │  Tick frequency (Hz):   [100                ]   │
 │  Max tasks:             [4                  ]   │
-│  Memory pool (bytes):   [64                 ]   │
+│  Memory pool (bytes):   [128                ]   │
 │  Stack size (bytes):    [32                 ]   │
 │  Message queue (0/1):   [0                  ]   │
 │  Event flags (0/1):     [0                  ]   │
@@ -107,7 +107,7 @@ Tab 键在字段间切换，Enter 确认修改，Apply 保存配置。
 │    HAL_FOSC        = 11059200                     │
 │    HAL_TICK_HZ     = 100                          │
 │    HAL_MAX_TASKS   = 4                            │
-│    HAL_MEM_POOL    = 64                           │
+│    HAL_MEM_POOL    = 128                          │
 │    HAL_STACK_SIZE  = 32                           │
 │    HAL_TIME_SLICE  = 0                            │
 │                                                   │
@@ -179,7 +179,7 @@ Comparing: 8051_minimal vs 8051_full
   HAL_FOSC                  11059200     11059200
   HAL_TICK_HZ              100          1000
   HAL_MAX_TASKS            4            8
-  HAL_MEM_POOL_SIZE        64           256
+  HAL_MEM_POOL_SIZE        128          256
   HAL_STACK_SIZE           32           48
   HAL_USE_QUEUE            0            1
   HAL_USE_EVENT            0            1
@@ -193,10 +193,12 @@ Comparing: 8051_minimal vs 8051_full
 | 预设 | 任务数 | 内存池 | 栈大小 | Tick | 功能 | 适用场景 |
 |------|--------|--------|--------|------|------|----------|
 | stc89_prod | 3 | 0B (纯静态) | 48B | 50Hz | +WDT/IdleSleep | STC89C52RC 量产精简 |
-| minimal | 4 | 64B | 32B | 100Hz | 核心 | 资源极度受限 |
-| standard | 4 | 64B | 32B | 100Hz | +Mutex | 一般应用 |
-| ipc | 8 | 128B | 32B | 500Hz | +Queue/Event/Sem/Mutex | 多任务协作 |
-| full | 8 | 256B | 48B | 1000Hz | 全部 | 扩展资源 |
+| minimal | 4 | 128B | 32B | 100Hz | 核心 | 资源极度受限（最多 3 个 32B 动态栈） |
+| standard | 4 | 128B | 32B | 100Hz | +Mutex | 一般应用（最多 3 个 32B 动态栈） |
+| ipc | 8 | 128B | 32B | 500Hz | +Queue/Event/Sem/Mutex | 多任务协作（8 任务/内存池需外扩 XRAM，动态栈预算另见配置注释） |
+| full | 8 | 256B | 48B | 1000Hz | 全部 | 扩展资源（需外扩 XRAM） |
+
+> **内存池预算:** 每个动态任务栈除请求的 `stack_size` 外还有分配器块头/对齐开销。`8051_standard` 与 `8051_minimal` 的 128B 内存池最多容纳 3 个 32B 动态任务栈，因此 `src/main.c` 只创建 3 个动态任务；需要第 4 个任务时请增大 `HAL_MEM_POOL_SIZE`（必要时外扩 XRAM）或使用静态栈配置。`8051_stc89_prod` 使用 3 个 48B 静态栈且不启用堆。
 
 ### STM32 预设
 
@@ -217,8 +219,8 @@ HAL_FOSC=11059200
 HAL_TICK_HZ=100
 HAL_MAX_TASKS=4
 
-# 内存配置
-HAL_MEM_POOL_SIZE=64
+# 内存配置（示例值，按任务数/栈开销预算）
+HAL_MEM_POOL_SIZE=128
 HAL_STACK_SIZE=32
 
 # 功能开关 (0=禁用, 1=启用)
