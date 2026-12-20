@@ -126,9 +126,10 @@
 #endif /* !USE_HAL_DRIVER && !STM32F103xB && !STM32F407xx */
 
 // ============================================================
-// Inline Functions (for type safety; Keil C51 does not support static inline)
+// Inline Functions (for type safety; excluded on Keil C51 and SDCC because
+// SDCC emits ~273 B of dead code per translation unit even when unreferenced)
 // ============================================================
-#if !defined(__C51__) && !defined(__KEIL__)
+#if !defined(__C51__) && !defined(__KEIL__) && !defined(__SDCC) && !defined(SDCC)
 
 // Set pin state (inline function alternative to macro)
 static inline void gpio_pin_set(volatile hal_u8 * port, hal_u8 pin, hal_u8 state) {
@@ -159,7 +160,7 @@ static inline hal_u8 gpio_port_get(hal_u8 port) {
     return port;
 }
 
-#endif /* !__C51__ && !__KEIL__ */
+#endif /* !__C51__ && !__KEIL__ && !__SDCC && !SDCC */
 
 // ============================================================
 // Usage Examples
