@@ -12,6 +12,7 @@ cd "$PROJECT_DIR"
 if [ "$1" = "clean" ]; then
     echo "Cleaning documentation..."
     rm -rf docs/api
+    exit 0
 fi
 
 # Check if Doxygen is installed
@@ -30,9 +31,9 @@ echo "Documentation generated successfully!"
 echo "Open docs/api/html/index.html to view."
 echo ""
 
-# Try to open in browser
-if command -v xdg-open &> /dev/null; then
+# Try to open in browser (only when a GUI session is available)
+if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v xdg-open &> /dev/null; then
     xdg-open docs/api/html/index.html &
-elif command -v open &> /dev/null; then
+elif [ "$(uname -s)" = "Darwin" ] && command -v open &> /dev/null; then
     open docs/api/html/index.html &
 fi

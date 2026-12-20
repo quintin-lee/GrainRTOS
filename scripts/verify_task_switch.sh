@@ -17,9 +17,8 @@ echo -e "${BLUE}========================================${NC}"
 echo -e "${BLUE}  Task Switching Verification${NC}"
 echo -e "${BLUE}========================================${NC}"
 echo ""
-echo -e "${YELLOW}Note: This is a cooperative RTOS.${NC}"
-echo -e "${YELLOW}SP stays constant because tasks return to scheduler.${NC}"
-echo -e "${YELLOW}Task switching is verified by PC variation.${NC}"
+echo -e "${YELLOW}Note: GrainRTOS is a preemptive RTOS using Timer0 ISR + XDATA stack swapping.${NC}"
+echo -e "${YELLOW}Task switching is verified by PC variation, tick growth, and register activity.${NC}"
 echo ""
 
 PASS_COUNT=0
@@ -35,6 +34,10 @@ fail() {
     FAIL_COUNT=$((FAIL_COUNT + 1))
 }
 
+warn() {
+    echo -e "${YELLOW}⚠ WARN: $1${NC}"
+}
+
 # Test 1: PC variation - different tasks execute
 echo -e "${YELLOW}[Test 1] Task Code Execution Test${NC}"
 echo "Sampling PC to verify different tasks are running..."
@@ -42,7 +45,7 @@ echo "Sampling PC to verify different tasks are running..."
 PC_SAMPLES=""
 for i in 1 2 3 4 5 6 7 8; do
     STEPS=$((i * 2000))
-    OUTPUT=$(echo -e "step ${STEPS}\nregs\nquit" | timeout 10 s51 -p ${FIRMWARE_IHX} 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
+    OUTPUT=$(echo -e "step ${STEPS}\nregs\nquit" | timeout 10 s51 -X 11059200 -t 8052 "${FIRMWARE_IHX}" 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
     PC=$(echo "${OUTPUT}" | grep "Stop at" | head -1 | awk '{print $3}' | sed 's/://')
     PC_SAMPLES="${PC_SAMPLES}${PC}\n"
     echo "  After ${STEPS} steps: PC=${PC}"
@@ -64,7 +67,7 @@ PC_LINEAR=true
 PREV_PC=0
 for i in 1 2 3 4 5; do
     STEPS=$((i * 3000))
-    OUTPUT=$(echo -e "step ${STEPS}\nregs\nquit" | timeout 10 s51 -p ${FIRMWARE_IHX} 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
+    OUTPUT=$(echo -e "step ${STEPS}\nregs\nquit" | timeout 10 s51 -X 11059200 -t 8052 "${FIRMWARE_IHX}" 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
     PC=$(echo "${OUTPUT}" | grep "Stop at" | head -1 | awk '{print $3}' | sed 's/://')
     PC_NUM=$(printf "%d" "${PC}" 2>/dev/null || echo "0")
     
@@ -85,8 +88,8 @@ echo ""
 echo -e "${YELLOW}[Test 3] System Tick Counter Test${NC}"
 echo "Checking if system_ticks increments..."
 
-OUTPUT1=$(echo -e "step 5000\nstat\nquit" | timeout 10 s51 -p ${FIRMWARE_IHX} 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
-OUTPUT2=$(echo -e "step 15000\nstat\nquit" | timeout 10 s51 -p ${FIRMWARE_IHX} 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
+OUTPUT1=$(echo -e "step 5000\nstat\nquit" | timeout 10 s51 -X 11059200 -t 8052 "${FIRMWARE_IHX}" 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
+OUTPUT2=$(echo -e "step 15000\nstat\nquit" | timeout 10 s51 -X 11059200 -t 8052 "${FIRMWARE_IHX}" 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
 
 TICKS1=$(echo "${OUTPUT1}" | grep "Simulated" | grep -o '[0-9]* ticks' | head -1)
 TICKS2=$(echo "${OUTPUT2}" | grep "Simulated" | grep -o '[0-9]* ticks' | head -1)
@@ -108,7 +111,7 @@ echo ""
 echo -e "${YELLOW}[Test 4] Long-Run Stability Test${NC}"
 echo "Running 100000 instructions..."
 
-LONG_OUTPUT=$(echo -e "step 100000\nstat\nquit" | timeout 30 s51 -p ${FIRMWARE_IHX} 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
+LONG_OUTPUT=$(echo -e "step 100000\nstat\nquit" | timeout 30 s51 -X 11059200 -t 8052 "${FIRMWARE_IHX}" 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
 LONG_TICKS=$(echo "${LONG_OUTPUT}" | grep "Simulated" | grep -o '[0-9]* ticks' | head -1)
 LONG_INST=$(echo "${LONG_OUTPUT}" | grep "Inst=" | grep -o 'Inst= [0-9]*' | head -1)
 
@@ -123,7 +126,7 @@ echo ""
 echo -e "${YELLOW}[Test 5] Register State Test${NC}"
 echo "Verifying registers contain valid data..."
 
-REG_OUTPUT=$(echo -e "step 10000\nregs\nquit" | timeout 10 s51 -p ${FIRMWARE_IHX} 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
+REG_OUTPUT=$(echo -e "step 10000\nregs\nquit" | timeout 10 s51 -X 11059200 -t 8052 "${FIRMWARE_IHX}" 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
 REG_LINE=$(echo "${REG_OUTPUT}" | grep "^     R0" | head -1)
 
 if [ -n "${REG_LINE}" ]; then
@@ -148,7 +151,7 @@ echo "Verifying task_delay() causes context switch..."
 
 # If task_delay works, execution should continue smoothly
 # (tasks yield and scheduler picks next task)
-YIELD_OUTPUT=$(echo -e "step 50000\nstat\nquit" | timeout 15 s51 -p ${FIRMWARE_IHX} 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
+YIELD_OUTPUT=$(echo -e "step 50000\nstat\nquit" | timeout 15 s51 -X 11059200 -t 8052 "${FIRMWARE_IHX}" 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
 YIELD_TICKS=$(echo "${YIELD_OUTPUT}" | grep "Simulated" | grep -o '[0-9]* ticks' | head -1)
 
 if [ -n "${YIELD_TICKS}" ]; then
@@ -169,7 +172,7 @@ echo "Checking if tasks modify I/O ports..."
 
 # Run and check if P1/P2 would be modified
 # (tasks in main.c modify P1, P2, P3)
-IO_OUTPUT=$(echo -e "step 20000\nregs\nquit" | timeout 10 s51 -p ${FIRMWARE_IHX} 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
+IO_OUTPUT=$(echo -e "step 20000\nregs\nquit" | timeout 10 s51 -X 11059200 -t 8052 "${FIRMWARE_IHX}" 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
 
 # Check ACC and B registers (used for port operations)
 ACC=$(echo "${IO_OUTPUT}" | grep "ACC=" | grep -o '0x[0-9a-f]*' | head -1)
@@ -199,4 +202,5 @@ if [ ${FAIL_COUNT} -eq 0 ]; then
     echo "  - Registers contain valid data"
 else
     echo -e "${RED}✗ Task switching may have issues${NC}"
+    exit 1
 fi

@@ -50,9 +50,12 @@ echo "${OUTPUT}" > "${VERIFY_LOG}"
 echo -e "${YELLOW}[Test 1] Firmware Load Test${NC}"
 WORDS_READ=$(echo "${OUTPUT}" | grep -o '[0-9]* words read from' | awk '{print $1}' | head -1)
 if [ -n "${WORDS_READ}" ] && [ "${WORDS_READ}" -gt 0 ]; then
-    pass "Loaded ${WORDS_READ} bytes from ${FIRMWARE_IHX}"
+    pass "Loaded ${WORDS_READ} words from ${FIRMWARE_IHX}"
 else
     fail "Simulator did not load firmware image"
+fi
+if echo "${OUTPUT}" | grep -q "Parser error:"; then
+    warn "uCsim reported parser errors in command stream (see ${VERIFY_LOG})"
 fi
 echo ""
 

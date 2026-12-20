@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build and simulate 8051 RTOS using SDCC and ucSim (s51)
 
-set -e
+set -eo pipefail
 
 # Configuration
 BOARD="STC89C52RC"
@@ -61,9 +61,9 @@ echo -e "${YELLOW}[3/5] Memory Usage:${NC}"
 grep "Flash:" build.log || echo "  (No data)"
 echo ""
 
-# Convert to ihx
-if [ ! -f "${FIRMWARE_IHX}" ]; then
-    packihx ${FIRMWARE_HEX} > ${FIRMWARE_IHX} 2>/dev/null || cp ${FIRMWARE_HEX} ${FIRMWARE_IHX}
+# Convert to ihx (regenerate if .hex is newer)
+if [ ! -f "${FIRMWARE_IHX}" ] || [ "${FIRMWARE_HEX}" -nt "${FIRMWARE_IHX}" ]; then
+    packihx "${FIRMWARE_HEX}" > "${FIRMWARE_IHX}" 2>/dev/null || cp "${FIRMWARE_HEX}" "${FIRMWARE_IHX}"
 fi
 
 # Step 4: Run simulation or tests
@@ -80,9 +80,9 @@ if [ "${RUN_TESTS}" = true ]; then
 else
     echo -e "${YELLOW}[4/5] Running ucSim (s51) simulation...${NC}"
 
-    # Run simulation and capture output
-    echo -e "step 200\nregs\nstat\nmem d 0x00 0x20\nquit" | \
-        timeout 10 s51 -p ${FIRMWARE_IHX} 2>&1 | tee ${LOG_FILE} | sed 's/\x1b\[[0-9;]*m//g'
+    # Run simulation and capture output (pass .ihx positionally; -p is prompt)
+    printf "step 200\nregs\nstat\nmem d 0x00 0x20\nquit\n" | \
+        timeout 10 s51 -X 11059200 -t 8052 "${FIRMWARE_IHX}" 2>&1 | tee "${LOG_FILE}" | sed 's/\x1b\[[0-9;]*m//g'
 fi
 
 echo ""

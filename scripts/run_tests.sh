@@ -1,14 +1,9 @@
 #!/bin/bash
-# Run RTOS test suite
+# Run GrainRTOS test suite (host unit tests + optional 8051 uCsim smoke check)
 
-set -e
+set -eo pipefail
 
-# Configuration
-BOARD="STC89C52RC"
-OUTPUT_DIR=".pio/build/STC89C52RC"
-FIRMWARE_HEX="${OUTPUT_DIR}/firmware.hex"
-FIRMWARE_IHX="${OUTPUT_DIR}/firmware.ihx"
-TEST_LOG="test_results.log"
+FIRMWARE_IHX="${1:-.pio/build/STC89C52RC/firmware.ihx}"
 
 # Colors
 GREEN='\033[0;32m'
@@ -22,77 +17,17 @@ echo -e "${BLUE}  GrainRTOS Test Suite${NC}"
 echo -e "${BLUE}========================================${NC}"
 echo ""
 
-# Step 1: Build test firmware
-echo -e "${YELLOW}[1/3] Building test firmware...${NC}"
-
-# Temporarily replace main.c with test file (always restored via trap)
-restore_main() {
-    if [ -f src/main.c.bak ]; then
-        mv -f src/main.c.bak src/main.c
-    fi
-}
-trap restore_main EXIT INT TERM
-
-cp src/main.c src/main.c.bak
-cp test/test_rtos.c src/main.c
-
-pio run --environment ${BOARD} 2>&1 | tee build.log
-
-restore_main
-
-if [ ! -f "${FIRMWARE_HEX}" ]; then
-    echo -e "${RED}Build failed! Check build.log for details.${NC}"
-    exit 1
-fi
-
-echo -e "${GREEN}Test firmware built successfully!${NC}"
+echo -e "${YELLOW}[1/2] Running host-based unit & integration tests...${NC}"
+bash scripts/run_host_tests.sh
 echo ""
 
-# Step 2: Convert to ihx
-if [ ! -f "${FIRMWARE_IHX}" ]; then
-    packihx ${FIRMWARE_HEX} > ${FIRMWARE_IHX} 2>/dev/null || cp ${FIRMWARE_HEX} ${FIRMWARE_IHX}
-fi
-
-# Step 3: Run tests in simulator
-echo -e "${YELLOW}[2/3] Running tests in ucSim...${NC}"
-
-# Run simulation (pass .ihx positionally; -p is NOT firmware load)
-OUTPUT=$(printf "step 20000\nregs\nquit\n" | \
-    timeout 15 s51 -X 11059200 -t 8052 "${FIRMWARE_IHX}" 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
-
-echo "${OUTPUT}" > ${TEST_LOG}
-
-echo -e "${GREEN}Test execution complete!${NC}"
-echo ""
-
-# Step 4: Parse and display results
-echo -e "${YELLOW}[3/3] Test Results:${NC}"
-echo "----------------------------------------"
-
-# Check if simulation ran successfully
-if echo "${OUTPUT}" | grep -q "Stop at"; then
-    PC=$(echo "${OUTPUT}" | grep "Stop at" | head -1 | awk '{print $3}')
-    TICKS=$(echo "${OUTPUT}" | grep "Simulated" | grep -o '[0-9]* ticks' | head -1)
-
-    echo -e "  PC: ${PC}"
-    echo -e "  Ticks: ${TICKS}"
-    echo ""
-
-    # If PC advanced and simulation completed, tests ran
-    PC_NUM=$(printf "%d" "${PC}" 2>/dev/null || echo "0")
-    if [ "${PC_NUM}" -gt 100 ]; then
-        echo -e "${GREEN}✓ Tests executed successfully${NC}"
-        echo "  (PC advanced to ${PC}, simulation completed)"
-        echo ""
-        echo "  Note: Individual test assertions are validated at runtime."
-        echo "  A crash or hang would indicate test failure."
-        exit 0
-    else
-        echo -e "${RED}✗ Tests did not execute properly${NC}"
-        exit 1
-    fi
+if [ -f "${FIRMWARE_IHX}" ] && command -v s51 >/dev/null 2>&1; then
+    echo -e "${YELLOW}[2/2] Running 8051 uCsim verification on ${FIRMWARE_IHX}...${NC}"
+    bash scripts/verify_simulation.sh "${FIRMWARE_IHX}"
 else
-    echo -e "${RED}✗ Simulation failed${NC}"
-    echo "Raw output saved to ${TEST_LOG}"
-    exit 1
+    echo -e "${YELLOW}[2/2] Skipping 8051 uCsim check (firmware '${FIRMWARE_IHX}' or s51 not found).${NC}"
+    echo "  Build firmware with 'pio run' (or pass a .ihx path as \$1) to run target verification."
 fi
+
+echo ""
+echo -e "${GREEN}All executed test stages passed!${NC}"

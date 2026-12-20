@@ -377,13 +377,13 @@ menu_components() {
     local result
     while true; do
         # Build checklist items: tag item status
-        local q_stat="[off]" e_stat="[off]" s_stat="[off]" m_stat="[off]" t_stat="[off]" c_stat="[off]"
-        [[ "${CONFIG_VALUES[HAL_USE_QUEUE]}" == "1" ]] && q_stat="[on]"
-        [[ "${CONFIG_VALUES[HAL_USE_EVENT]}" == "1" ]] && e_stat="[on]"
-        [[ "${CONFIG_VALUES[HAL_USE_SEMAPHORE]}" == "1" ]] && s_stat="[on]"
-        [[ "${CONFIG_VALUES[HAL_USE_MUTEX]}" == "1" ]] && m_stat="[on]"
-        [[ "${CONFIG_VALUES[HAL_USE_SOFTWARE_TIMER]}" == "1" ]] && t_stat="[on]"
-        [[ "${CONFIG_VALUES[HAL_USE_STACK_CANARY]}" == "1" ]] && c_stat="[on]"
+        local q_stat="off" e_stat="off" s_stat="off" m_stat="off" t_stat="off" c_stat="off"
+        [[ "${CONFIG_VALUES[HAL_USE_QUEUE]}" == "1" ]] && q_stat="on"
+        [[ "${CONFIG_VALUES[HAL_USE_EVENT]}" == "1" ]] && e_stat="on"
+        [[ "${CONFIG_VALUES[HAL_USE_SEMAPHORE]}" == "1" ]] && s_stat="on"
+        [[ "${CONFIG_VALUES[HAL_USE_MUTEX]}" == "1" ]] && m_stat="on"
+        [[ "${CONFIG_VALUES[HAL_USE_SOFTWARE_TIMER]}" == "1" ]] && t_stat="on"
+        [[ "${CONFIG_VALUES[HAL_USE_STACK_CANARY]}" == "1" ]] && c_stat="on"
 
         result=$(dialog --backtitle "$BACKTITLE" \
             --title "RT-Thread Components" \
@@ -428,9 +428,9 @@ menu_components() {
 menu_power() {
     local result
     while true; do
-        local idle_stat="[off]" wdt_stat="[off]"
-        [[ "${CONFIG_VALUES[HAL_USE_IDLE_SLEEP]}" == "1" ]] && idle_stat="[on]"
-        [[ "${CONFIG_VALUES[HAL_USE_WDT]}" == "1" ]] && wdt_stat="[on]"
+        local idle_stat="off" wdt_stat="off"
+        [[ "${CONFIG_VALUES[HAL_USE_IDLE_SLEEP]}" == "1" ]] && idle_stat="on"
+        [[ "${CONFIG_VALUES[HAL_USE_WDT]}" == "1" ]] && wdt_stat="on"
 
         result=$(dialog --backtitle "$BACKTITLE" \
             --title "Power Management" \
@@ -599,6 +599,11 @@ cmd_show() {
     if [[ -n "$config_file" ]]; then
         parse_config "$config_file"
         echo -e "${GREEN}Configuration from: $config_file${NC}"
+        for key in "${CONFIG_KEYS[@]}"; do
+            if [[ -n "${CONFIG_VALUES[$key]+x}" ]]; then
+                printf "  ${CYAN}%-25s${NC} = %s\n" "$key" "${CONFIG_VALUES[$key]}"
+            fi
+        done
     else
         if [[ ! -f "$HAL_CONFIG" ]]; then
             echo -e "${RED}Error: $HAL_CONFIG not found${NC}"
@@ -606,7 +611,7 @@ cmd_show() {
         fi
         echo -e "${GREEN}Current configuration ($HAL_CONFIG):${NC}"
         for key in "${CONFIG_KEYS[@]}"; do
-            value=$(grep "#define $key " "$HAL_CONFIG" | awk '{print $NF}' | sed 's/UL$//')
+            value=$(grep "#define $key " "$HAL_CONFIG" | awk '{print $NF}' | sed 's/UL$//' || true)
             if [[ -n "$value" ]]; then
                 printf "  ${CYAN}%-25s${NC} = %s\n" "$key" "$value"
             fi
