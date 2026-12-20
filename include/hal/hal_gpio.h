@@ -122,8 +122,9 @@
 #define BUTTON_PRESSED_AL(port, pin) (GPIO_PIN_GET(port, pin) == GPIO_LOW)
 
 // ============================================================
-// Inline Functions (for type safety)
+// Inline Functions (for type safety; Keil C51 does not support static inline)
 // ============================================================
+#if !defined(__C51__) && !defined(__KEIL__)
 
 // Set pin state (inline function alternative to macro)
 static inline void gpio_pin_set(volatile hal_u8 * port, hal_u8 pin, hal_u8 state) {
@@ -135,7 +136,7 @@ static inline void gpio_pin_set(volatile hal_u8 * port, hal_u8 pin, hal_u8 state
 }
 
 // Read pin state
-static inline hal_u8 gpio_pin_get(volatile hal_u8 port, hal_u8 pin) {
+static inline hal_u8 gpio_pin_get(hal_u8 port, hal_u8 pin) {
     return (port >> pin) & 1;
 }
 
@@ -150,9 +151,11 @@ static inline void gpio_port_set(volatile hal_u8 * port, hal_u8 value) {
 }
 
 // Read port
-static inline hal_u8 gpio_port_get(volatile hal_u8 port) {
+static inline hal_u8 gpio_port_get(hal_u8 port) {
     return port;
 }
+
+#endif /* !__C51__ && !__KEIL__ */
 
 // ============================================================
 // Usage Examples

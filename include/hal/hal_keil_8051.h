@@ -58,8 +58,8 @@
 /** @brief 内部 RAM 大小（字节） */
 #define HAL_RAM_SIZE    256
 
-/** @brief 外部 RAM 大小（字节） */
-#define HAL_XRAM_SIZE   512
+/** @brief 外部 RAM 大小（字节，STC89C52RC） */
+#define HAL_XRAM_SIZE   256
 
 /** @brief Flash 程序存储器大小（字节） */
 #define HAL_FLASH_SIZE  8192

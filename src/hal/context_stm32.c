@@ -41,6 +41,33 @@ void hal_context_switch(void) {
     SCB->ICSR = SCB_ICSR_PENDSVSET_Msk;
 }
 
+/* Return current system tick count (HAL contract). */
+hal_tick_count_t hal_get_tick_count(void) {
+    return get_tick_count();
+}
+
+/* Safely launch first task using PendSV without switching to PSP=0 in thread mode. */
+void hal_stm32_start_first_task(void) {
+    __asm volatile(
+        "movs r0, #0\n"
+        "msr psp, r0\n"
+        "dsb\n"
+        "isb\n"
+        :
+        :
+        : "r0", "memory"
+    );
+    hal_context_switch();
+    __asm volatile(
+        "dsb\n"
+        "isb\n"
+        "cpsie i\n"
+        :
+        :
+        : "memory"
+    );
+}
+
 /* C helper called from naked PendSV_Handler to avoid hardcoded TCB offsets. */
 hal_u8 * hal_stm32_switch_context(hal_u8 * saved_psp) {
     if (saved_psp != (hal_u8 *)HAL_NULL && current_task >= 0 && current_task < num_tasks) {
@@ -100,6 +127,11 @@ HAL_NAKED void PendSV_Handler(void) {
     __asm volatile(
         "mrs r0, psp\n"
         "cbz r0, 1f\n"
+#if defined(__FPU_PRESENT) && (__FPU_PRESENT == 1U) && defined(__FPU_USED) && (__FPU_USED == 1U)
+        "tst lr, #0x10\n"
+        "it eq\n"
+        "vstmdbeq r0!, {s16-s31}\n"
+#endif
         "stmdb r0!, {r4-r11}\n"
         "1:\n"
         "push {lr}\n"
@@ -107,7 +139,13 @@ HAL_NAKED void PendSV_Handler(void) {
         "pop {lr}\n"
         "cbz r0, 2f\n"
         "ldmia r0!, {r4-r11}\n"
+#if defined(__FPU_PRESENT) && (__FPU_PRESENT == 1U) && defined(__FPU_USED) && (__FPU_USED == 1U)
+        "tst lr, #0x10\n"
+        "it eq\n"
+        "vldmiaeq r0!, {s16-s31}\n"
+#endif
         "msr psp, r0\n"
+        "orr lr, lr, #0x04\n"   /* Ensure Thread mode uses PSP after EXC_RETURN */
         "2:\n"
         "bx lr\n"
     );
@@ -119,6 +157,10 @@ HAL_NAKED void PendSV_Handler(void) {
 void SysTick_Handler(void) {
     extern volatile hal_tick_count_t system_ticks;
     extern volatile hal_u8 tick_flag;
+
+#ifdef USE_HAL_DRIVER
+    HAL_IncTick();
+#endif
 
     system_ticks++;
     tick_flag = 1;
@@ -134,8 +176,12 @@ void SysTick_Handler(void) {
  * Initialize SysTick and PendSV priorities
  * ============================================================ */
 void hal_timer_init(void) {
+    hal_u32 reload = (SystemCoreClock / HAL_TICK_HZ) - 1UL;
+    if (reload > 0x00FFFFFFUL) {
+        reload = 0x00FFFFFFUL;
+    }
     NVIC_SetPriority(PendSV_IRQn, 0xFF);  /* Lowest priority for context switch */
-    SysTick->LOAD = (SystemCoreClock / HAL_TICK_HZ) - 1;
+    SysTick->LOAD = reload;
     SysTick->VAL = 0;
     SysTick->CTRL = SysTick_CTRL_CLKSOURCE_Msk |
                     SysTick_CTRL_TICKINT_Msk |

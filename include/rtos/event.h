@@ -75,7 +75,7 @@ void event_group_clear(event_group_t HAL_XDATA * eg, hal_u8 flags);
  * @param eg        事件标志组指针
  * @param flags     期望等待的标志位掩码
  * @param wait_all  等待模式：EVENT_WAIT_ANY 或 EVENT_WAIT_ALL
- * @return WAIT_OK=事件满足, WAIT_DELETED=等待对象被删除
+ * @return 实际满足并命中的标志位掩码（参数无效返回 0）
  * 
  * @par 示例:
  * @code

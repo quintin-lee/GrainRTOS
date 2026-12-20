@@ -75,14 +75,21 @@
  * @{
  */
 
-/** @brief SRAM 大小（字节，以 STM32F103C8T6 为例） */
-#define HAL_RAM_SIZE    20480
-
+#if defined(STM32F407xx)
+/** @brief SRAM 大小（字节，STM32F407VE/VG 主 SRAM） */
+#define HAL_RAM_SIZE    131072
 /** @brief 外部 RAM 大小（通常无外部 RAM） */
 #define HAL_XRAM_SIZE   0
-
+/** @brief Flash 大小（字节，STM32F407VE） */
+#define HAL_FLASH_SIZE  524288
+#else
+/** @brief SRAM 大小（字节，以 STM32F103C8T6 为例） */
+#define HAL_RAM_SIZE    20480
+/** @brief 外部 RAM 大小（通常无外部 RAM） */
+#define HAL_XRAM_SIZE   0
 /** @brief Flash 大小（字节，以 STM32F103C8T6 为例） */
 #define HAL_FLASH_SIZE  65536
+#endif
 
 /** @} */
 
@@ -162,7 +169,7 @@ static inline void hal_exit_critical_stm32(void) {
  */
 
 /** @brief 喂看门狗（IWDG，当前为空操作） */
-#define HAL_WDT_FEED()  /* IWDG->KR = 0xAAAA */
+#define HAL_WDT_FEED()  ((void)0)
 
 /** @} */
 

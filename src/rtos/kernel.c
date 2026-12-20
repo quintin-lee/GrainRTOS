@@ -490,19 +490,9 @@ void start_rtos(void) {
     /* 8051: 将首任务栈帧载入 IDATA，弹出寄存器并跳转 */
     hal_start_first_task();
 #else
-    /* STM32: 置 PSP=0 触发 PendSV 从首个任务开始执行 */
-    __asm volatile(
-        "movs r0, #0\n"
-        "msr psp, r0\n"
-        "movs r0, #2\n"
-        "msr control, r0\n"
-        "isb\n"
-        :
-        :
-        : "r0"
-    );
-    hal_context_switch();
-    __asm volatile("cpsie i" : : : "memory");
+    /* STM32: 保持 MSP 有效并触发 PendSV 启动首个任务 */
+    extern void hal_stm32_start_first_task(void);
+    hal_stm32_start_first_task();
 #endif
 
     /* 正常情况不会到达这里 */

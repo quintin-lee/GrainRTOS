@@ -20,6 +20,8 @@
 #ifndef HAL_IAR_8051_H
 #define HAL_IAR_8051_H
 
+#include <io8052.h>
+
 /**
  * @defgroup hal_iar_keywords IAR 编译器关键字
  * @{
@@ -56,8 +58,8 @@
 /** @brief 内部 RAM 大小（字节） */
 #define HAL_RAM_SIZE    256
 
-/** @brief 外部 RAM 大小（字节） */
-#define HAL_XRAM_SIZE   512
+/** @brief 外部 RAM 大小（字节，STC89C52RC） */
+#define HAL_XRAM_SIZE   256
 
 /** @brief Flash 程序存储器大小（字节） */
 #define HAL_FLASH_SIZE  8192
@@ -106,10 +108,10 @@ extern volatile unsigned char hal_saved_irq;
 #define HAL_TIMER0_RELOAD()  (65536UL - (HAL_FOSC / 12UL / HAL_TICK_HZ))
 
 /** @brief Timer0 高字节重载值 */
-#define HAL_TIMER0_HIGH()    ((hal_u8)(HAL_TIMER0_RELOAD() >> 8))
+#define HAL_TIMER0_HIGH()    ((unsigned char)(HAL_TIMER0_RELOAD() >> 8))
 
 /** @brief Timer0 低字节重载值 */
-#define HAL_TIMER0_LOW()     ((hal_u8)(HAL_TIMER0_RELOAD() & 0xFF))
+#define HAL_TIMER0_LOW()     ((unsigned char)(HAL_TIMER0_RELOAD() & 0xFF))
 
 /** @} */
 
