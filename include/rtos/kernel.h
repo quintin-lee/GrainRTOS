@@ -236,7 +236,8 @@ hal_task_id_t task_create_static(task_func_t task_func, hal_priority_t priority,
  * @brief 挂起指定任务
  * 
  * 将任务从调度器中移除，使其不再被调度执行。
- * 挂起的任务保持其所有状态（优先级、延时等），可通过 task_resume() 恢复。
+ * 挂起的任务保持其优先级、延时等状态，可通过 task_resume() 恢复。
+ * 若任务正在等待互斥锁，挂起时会注销等待登记并重算相关优先级继承。
  * 
  * @param task_id 要挂起的任务 ID
  * 
@@ -248,7 +249,7 @@ void task_suspend(hal_task_id_t task_id);
  * @brief 恢复指定任务
  * 
  * 将挂起态的任务重新置为就绪态，使其参与调度。
- * 同时清除任务的延时计数和等待事件。
+ * 同时清除任务的延时计数、等待事件及互斥锁等待登记，并重算相关优先级继承。
  * 
  * @param task_id 要恢复的任务 ID
  */
@@ -373,6 +374,9 @@ void mutex_release_all_for_task(hal_task_id_t task_id);
 
 /** @brief 根据基础优先级与持有锁列表重新计算有效优先级 */
 void mutex_recalc_priority_for_task(hal_task_id_t task_id);
+
+/** @brief 取消指定任务的互斥锁等待登记并重算相关 PI（供内核生命周期管理调用） */
+void mutex_cancel_wait_for_task(hal_task_id_t task_id);
 
 #if HAL_USE_WAIT_QUEUE
 /** @brief 等待者优先级变化后同步更新其等待锁的继承优先级 */

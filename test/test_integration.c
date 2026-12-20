@@ -708,6 +708,104 @@ void test_mutex_multilock_chain_and_delete(void) {
     TEST_ASSERT(task_table[id_low].priority == HAL_PRIORITY_LOW, "Low restored after release");
     TEST_ASSERT(current_task == id_high, "Yielded immediately to HIGH task");
 }
+
+/* --- Test 15b: Mutex PI traversal beyond 16, timeout cleanup, suspend/resume cleanup --- */
+void test_mutex_timeout_and_wait_cleanup(void) {
+    TEST_CASE("Test 15b: Mutex PI Traversal / Timeout / Suspend-Resume Cleanup");
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+    reset_state();
+
+    /* 1. Owned-mutex traversal must not stop after 16 locks */
+    mutex_t HAL_XDATA many[17];
+    hal_u8 i;
+    for (i = 0; i < 17; i++) {
+        mutex_init(&many[i]);
+    }
+    hal_task_id_t owner = task_create(dummy_task_a, HAL_PRIORITY_LOW, 32);
+    TEST_ASSERT(owner != HAL_TASK_ID_INVALID, "Owner task created");
+    current_task = owner;
+    task_table[owner].state = TASK_RUNNING;
+
+    hal_u8 all_taken = 1;
+    for (i = 0; i < 17; i++) {
+        if (mutex_take(&many[i]) != 1) {
+            all_taken = 0;
+        }
+    }
+    TEST_ASSERT(all_taken == 1, "Owner acquires 17 mutexes");
+    many[0].wait_prio = HAL_PRIORITY_HIGH;  /* Tail of LIFO owned list */
+    mutex_recalc_priority_for_task(owner);
+    TEST_ASSERT(task_table[owner].priority == HAL_PRIORITY_HIGH,
+                "PI recalc scans beyond 16 owned mutexes");
+
+    task_delete(owner);
+    hal_u8 all_unlocked = 1;
+    for (i = 0; i < 17; i++) {
+        if (mutex_is_locked(&many[i]) || mutex_get_owner(&many[i]) != HAL_TASK_ID_INVALID) {
+            all_unlocked = 0;
+        }
+    }
+    TEST_ASSERT(all_unlocked == 1, "task_delete releases all 17 owned mutexes");
+
+    /* 2. Timed-out mutex_take_timeout must not leave phantom PI boost */
+    mutex_t HAL_XDATA mtx;
+    mutex_init(&mtx);
+    hal_task_id_t id_low  = task_create(dummy_task_a, HAL_PRIORITY_LOW, 32);
+    hal_task_id_t id_mid  = task_create(dummy_task_b, HAL_PRIORITY_NORMAL, 32);
+    hal_task_id_t id_high = task_create(dummy_task_c, HAL_PRIORITY_HIGH, 32);
+    task_table[id_high].state = TASK_SUSPENDED;  /* Keep scheduler on waiter in host stub */
+
+    current_task = id_low;
+    task_table[id_low].state = TASK_RUNNING;
+    TEST_ASSERT(mutex_take(&mtx) == 1, "Low locks mutex for timeout cleanup");
+
+    current_task = id_mid;
+    task_table[id_mid].state = TASK_RUNNING;
+    TEST_ASSERT(mutex_take_timeout(&mtx, 0) == HAL_TIMEOUT, "Immediate timeout returns HAL_TIMEOUT");
+    TEST_ASSERT(mtx.wait_prio == 0xFF, "Immediate timeout clears wait_prio");
+    TEST_ASSERT(task_table[id_low].priority == HAL_PRIORITY_LOW,
+                "Immediate timeout restores owner priority");
+
+    current_task = id_mid;
+    task_table[id_mid].state = TASK_RUNNING;
+    TEST_ASSERT(mutex_take_timeout(&mtx, 1) == HAL_TIMEOUT, "One-tick timeout returns HAL_TIMEOUT");
+    TEST_ASSERT(mtx.wait_count == 0, "Timeout decrements wait_count");
+    TEST_ASSERT(mtx.wait_prio == 0xFF, "Timeout clears wait_prio");
+    TEST_ASSERT(task_table[id_mid].wait_mtx == HAL_NULL, "Timeout clears waiter wait_mtx");
+    TEST_ASSERT(task_table[id_low].priority == HAL_PRIORITY_LOW,
+                "Timeout restores owner priority");
+
+    /* 3. task_suspend() must unregister mutex waiter and drop PI boost */
+    current_task = id_high;
+    task_table[id_high].state = TASK_WAITING;
+    task_table[id_high].wait_mtx = &mtx;
+    mtx.wait_count = 1;
+    mtx.wait_prio = HAL_PRIORITY_HIGH;
+    task_table[id_low].priority = HAL_PRIORITY_HIGH;
+    task_suspend(id_high);
+    TEST_ASSERT(task_table[id_high].state == TASK_SUSPENDED, "Waiting task suspended");
+    TEST_ASSERT(task_table[id_high].wait_mtx == HAL_NULL, "Suspend clears wait_mtx");
+    TEST_ASSERT(mtx.wait_count == 0, "Suspend decrements wait_count");
+    TEST_ASSERT(mtx.wait_prio == 0xFF, "Suspend clears wait_prio");
+    TEST_ASSERT(task_table[id_low].priority == HAL_PRIORITY_LOW,
+                "Suspend drops phantom PI boost");
+
+    /* 4. task_resume() also cleans stale mutex wait registration/PI */
+    task_table[id_high].state = TASK_SUSPENDED;
+    task_table[id_high].wait_mtx = &mtx;
+    mtx.wait_count = 1;
+    mtx.wait_prio = HAL_PRIORITY_HIGH;
+    task_table[id_low].priority = HAL_PRIORITY_HIGH;
+    task_resume(id_high);
+    TEST_ASSERT(task_table[id_high].state == TASK_READY, "Resume makes task READY");
+    TEST_ASSERT(task_table[id_high].wait_mtx == HAL_NULL, "Resume clears stale wait_mtx");
+    TEST_ASSERT(mtx.wait_count == 0, "Resume decrements stale wait_count");
+    TEST_ASSERT(mtx.wait_prio == 0xFF, "Resume clears stale wait_prio");
+    TEST_ASSERT(task_table[id_low].priority == HAL_PRIORITY_LOW,
+                "Resume drops stale PI boost");
+}
 #endif
 
 #if HAL_USE_WAIT_QUEUE && HAL_USE_SEMAPHORE && HAL_USE_QUEUE && HAL_USE_MUTEX

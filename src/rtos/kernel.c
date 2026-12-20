@@ -395,6 +395,9 @@ void task_suspend(hal_task_id_t task_id) {
 
     ENTER_CRITICAL();
     if (IS_VALID_TASK_ID(task_id) && task_table[task_id].task_func != (task_func_t)HAL_NULL) {
+#if HAL_USE_MUTEX
+        mutex_cancel_wait_for_task(task_id);
+#endif
         if (task_table[task_id].state == TASK_RUNNING && task_id == current_task) {
             task_table[task_id].state = TASK_SUSPENDED;
             need_yield = 1;
@@ -428,6 +431,9 @@ void task_resume(hal_task_id_t task_id) {
     ENTER_CRITICAL();
     if (IS_VALID_TASK_ID(task_id) && task_table[task_id].task_func != (task_func_t)HAL_NULL) {
         if (task_table[task_id].state == TASK_SUSPENDED) {
+#if HAL_USE_MUTEX
+            mutex_cancel_wait_for_task(task_id);
+#endif
             task_table[task_id].state = TASK_READY;
             task_table[task_id].delay_ticks = 0;
 #if HAL_TIME_SLICE > 0
