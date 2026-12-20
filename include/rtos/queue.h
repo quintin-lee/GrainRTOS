@@ -12,6 +12,13 @@
  * 
  * @par 线程安全:
  * 队列操作需在临界区内执行，或由调用者保证互斥访问
+ *
+ * @par 调度与公平性:
+ * - 队列存储本身为 FIFO（环形缓冲区），但带超时的阻塞发送/接收按等待任务
+ *   有效优先级选择唤醒对象，不保证严格 FIFO；唤醒后需重新检查队列并重试，
+ *   其他就绪任务可能先入队/出队（插队与饥饿窗口）。
+ * - `HAL_USE_WAIT_QUEUE=1` 时阻塞在等待队列上；`=0` 时 `queue_*_timeout()`
+ *   以 `task_delay(1)` 每 tick 轮询，响应延迟与 CPU 开销更高。
  */
 
 #ifndef QUEUE_H
@@ -83,6 +90,9 @@ hal_u8 queue_receive(queue_t HAL_XDATA * queue, hal_u8 * data);
  * 
  * 尝试发送数据，如果队列已满则等待直到有空间或超时。
  * 等待期间当前任务会被挂起，让出 CPU。
+ *
+ * @note `HAL_USE_WAIT_QUEUE=1` 时阻塞等待并由接收者唤醒；否则按 1 tick 轮询。
+ *       唤醒后需重新检查队列，不保证严格 FIFO 或优先唤醒者先成功发送。
  * 
  * @param queue         队列指针
  * @param data          要发送的数据
@@ -96,6 +106,9 @@ hal_status_t queue_send_timeout(queue_t HAL_XDATA * queue, hal_u8 data, hal_tick
  * 
  * 尝试接收数据，如果队列为空则等待直到有数据或超时。
  * 等待期间当前任务会被挂起，让出 CPU。
+ *
+ * @note `HAL_USE_WAIT_QUEUE=1` 时阻塞等待并由发送者唤醒；否则按 1 tick 轮询。
+ *       唤醒后需重新检查队列，不保证严格 FIFO 或唤醒者先取得数据。
  * 
  * @param queue         队列指针
  * @param data          输出参数，存储读取的数据

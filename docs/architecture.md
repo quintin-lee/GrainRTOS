@@ -118,7 +118,8 @@ Timer0 ISR (100Hz):
       └── hal_context_restore() // 恢复下一任务寄存器
 
 start_rtos() 初始化:
-  timer0_init() → EA=1 → 加载首个任务栈 → hal_context_restore()
+  timer0_init() → rtos_running=1 → scheduler() 选择首任务
+  → hal_start_first_task() 恢复全部寄存器后在末尾 setb ea; ret 原子开中断
 ```
 
 **调度规则:**
@@ -258,27 +259,39 @@ ISR 流程：
 
 使用 `& size_mask` 替代 `%` 运算提升性能。
 
+数据存储保持 FIFO；阻塞发送/接收的等待者按有效优先级唤醒且需重试，不保证严格 FIFO，可能被其他就绪任务插队。`HAL_USE_WAIT_QUEUE=0` 时超时接口按每 tick 轮询，响应延迟和 CPU 开销更高。
+
 ### 3.6 事件标志组 (event.c)
 
 每个事件组 1 字节，8 个独立事件位。唤醒信息存储在 TCB 中。
 
-唤醒逻辑：
+唤醒逻辑（广播语义：先判断所有等待者，再统一清除命中位）：
 ```
 event_group_set(eg, FLAG_A):
   eg->flags |= FLAG_A
+  flags_to_clear = 0
   for each task:
     if task.state == WAITING && task.wait_eg == eg:
       set = eg->flags & task.wait_eg_flags
       ok  = (mode == WAIT_ALL) ? (set == flags) : (set != 0)
       if ok:
-        eg->flags &= ~set      // 自动清除
+        flags_to_clear |= set
+        task.wait_eg_flags = set   // 每个被唤醒者获得相同命中位
+        task.delay_ticks = 0
         task.state = READY
         task.wait_eg = NULL
+  eg->flags &= ~flags_to_clear     // 统一清除一次
 ```
+
+多个等待同一标志的任务会被同时唤醒并共享命中位，不是多消费者队列语义。
+`event_group_wait_timeout_ex()` 可输出实际命中的 flags；旧 `event_group_wait_timeout()`
+保留为传 `NULL` 的兼容包装，超时路径会清理等待字段。
 
 ### 3.7 信号量 (semaphore.c)
 
-计数信号量，支持超时等待。
+计数信号量，支持超时等待。`sem_give()` 唤醒最高有效优先级等待者（同优先级按槽位顺序），
+被唤醒者需重新执行 `sem_take()`，不保证严格 FIFO/无饥饿；`HAL_USE_WAIT_QUEUE=0`
+时超时接口以 `task_delay(1)` 每 tick 轮询。
 
 ### 3.8 互斥量 (mutex.c)
 
@@ -294,6 +307,12 @@ event_group_set(eg, FLAG_A):
   Task_H 等待时，临时提升 Task_L 优先级到 Task_H 级别
   Task_L 释放 mutex 后，恢复原始优先级
 ```
+
+多锁/链式等待（High → m2(owner Mid) → m1(owner Low)）沿 `task.wait_mtx`
+双向传播：获取时向上提升，超时/取消/挂起/删除时调用
+`mutex_recalc_wait_prio()` 从锁开始按 `wait_prio → owner priority → owner.wait_mtx`
+最多 `MAX_TASKS` 层向上重算，避免残留优先级膨胀；`task_set_priority()` 调整等待者
+优先级也会触发整链重算。`HAL_USE_WAIT_QUEUE=0` 时超时接口按 1 tick 轮询。
 
 **API:**
 
@@ -339,6 +358,12 @@ sw_timer_stop():
 - 非 daemon 模式回调在 tick ISR 中执行，必须短小且不得阻塞/调用可能睡眠的 API。
 - `HAL_USE_TIMER_DAEMON=1` 时回调由 daemon 任务在任务上下文延迟分发；8051 默认
   `HAL_TIMER_DAEMON_STACK_SIZE=96`（16B 上下文帧加调用栈余量），其他平台 256B。
+- `sw_timer_dispatch_pending()` 每槽每次调用最多分发 1 个 pending（`pending_count`
+  上限 255）；daemon 任务循环调用以清空积压，持续到期时延迟随积压增长（测试覆盖
+  2 次/5 次积压逐轮分发与 stop 清除）。回调在临界区外执行；`sw_timer_stop/delete`
+  清 `pending_count`，但不会撤销已进入分发取回调的当次执行。
+- 超时任务由 tick 置 READY 后，`wait_mtx/wait_obj/wait_eg` 等字段可能保留到包装函数
+  恢复运行时清理；挂起/删除/恢复路径会显式取消等待登记，避免长期残留。
 
 **API:**
 
@@ -633,7 +658,12 @@ bash scripts/run_host_tests.sh
 | 8051 共享 IDATA 栈 | 上下文切换依赖 bank 0 与 IDATA 快照；切换前清 EA，全部 POP 完成后紧邻 `RET` 恢复 EA | 业务任务须在 EA=1 且在临界区外调用 `task_yield()`，中断不得切换寄存器 bank |
 | Keil/IAR 端口 | 仅 mock 语法/汇编配对检查 | Experimental，未在商业编译器/真机验证 |
 | Host 测试桩 | 不执行真实寄存器切换 | 需配合 uCsim 冒烟与真机/目标验证 |
-| 内存池预算 | `8051_standard` 128B 池只能容纳 3 个 32B 动态栈 | 第 4 个动态任务需扩池或外扩 XRAM |
+| 无独立 idle 任务 | 全阻塞依赖 8051 idle-wait 循环；STM32 有静态 idle 栈兜底但不会恢复应用任务 | 必须至少保留一个可运行任务；删除最后一个任务/全阻塞后应用无法推进 |
+| 同步唤醒与轮询 | mutex/sem/queue 按有效优先级唤醒且唤醒后重试，非严格 FIFO，可插队/饥饿；`HAL_USE_WAIT_QUEUE=0` 每 tick 轮询 | 不保证唤醒顺序/无饥饿；裁剪模式延迟与 CPU 开销更高 |
+| 事件组广播 | 一次 set 唤醒所有满足者并共享命中位，统一清位一次 | 多等待者会同时消费同一事件；非独占队列语义 |
+| 定时器 daemon 积压 | 每槽每次 `dispatch` 最多 1 个 pending，上限 255 | 高频/长时间不调度会延迟回调；非 daemon 回调运行在 ISR 上下文 |
+| 内存池预算 | `8051_standard` 128B 池只能容纳 3 个 32B 动态栈；`mem_free` 用差值范围检查避免 16 位回绕，`mem_available` 饱和加 | 第 4 个动态任务需扩池或外扩 XRAM；损坏元数据仍需上层防护 |
+| 16 位地址/长度 | 8051 `task_sp_len` 为 8 位（快照上限 255B）；指针/大小受 `hal_size_t` 限制 | 栈/池尺寸须满足配置与预算，真机压力验证不可省略 |
 | Pulse/外部模拟器记录 | 仓库无对应脚本或可复现日志 | 不计入自动化验证，需真机/自行复现 |
 
 ---

@@ -265,6 +265,10 @@ void task_resume(hal_task_id_t task_id);
  * 
  * @warning 删除当前任务会立即触发上下文切换
  * @warning 删除任务后其栈内存将被释放，确保没有其他引用
+ * @warning 系统不创建独立 idle 任务。若删除最后一个可运行任务，或所有任务
+ *          永久阻塞且无人唤醒，应用逻辑将无法继续执行（8051 端口只能停留在
+ *          HAL 空闲等待；STM32 端口虽提供静态 idle 栈兜底，但不会恢复应用任务）。
+ *          应用必须至少保留一个可运行任务。
  */
 void task_delete(hal_task_id_t task_id);
 #endif /* HAL_USE_TASK_CONTROL */
@@ -339,6 +343,8 @@ void scheduler(void);
  * 4. 恢复其上下文，开始执行
  * 
  * @note 在主机测试模式 (HOST_TEST) 下，此函数仅设置 rtos_running 标志
+ * @warning 调用前必须至少创建一个就绪任务；系统没有独立 idle 任务可兜底。
+ *          若任务表为空或无任何就绪任务，调度器无法进入有效的应用任务。
  */
 void start_rtos(void);
 

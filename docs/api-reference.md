@@ -112,6 +112,7 @@ void task_delete(hal_task_id_t task_id);
 - 任务的栈内存通过 `mem_free()` 释放回内存池
 - 如果删除的是当前正在运行的任务，会自动触发上下文切换
 - 删除后任务状态变为 `TASK_DELETED`，槽位可被新任务复用
+- 系统没有独立 idle 任务：必须至少保留一个可运行任务。删除最后一个可运行任务或所有任务永久阻塞后，8051 只能停留在 idle-wait，STM32 静态 idle 栈也不会恢复应用任务
 
 ### task_delay
 
@@ -233,7 +234,7 @@ void start_rtos(void);
 
 **注意事项:**
 - 调用前必须已完成 `kernel_init()` 和 `mem_init()`
-- 必须至少创建一个任务
+- 必须至少创建一个就绪任务；系统无独立 idle 任务兜底
 - 此函数开启硬件中断，此后系统进入抢占式调度模式
 - 调用此函数后的代码永远不会执行
 
@@ -525,6 +526,8 @@ hal_status_t queue_send_timeout(
 
 **返回值:** `HAL_OK`=成功，`HAL_TIMEOUT`=超时或参数无效（v2.0 起统一为 `hal_status_t`）
 
+**注意事项:** 启用 `HAL_USE_WAIT_QUEUE=1` 时阻塞等待并由接收者唤醒；关闭时按 1 tick 轮询。唤醒按等待任务有效优先级选择，不保证严格 FIFO；唤醒后需重新检查队列，可能被其他就绪任务插队。
+
 ### queue_receive_timeout
 
 ```c
@@ -544,6 +547,8 @@ hal_status_t queue_receive_timeout(
 | timeout_ticks | 超时时间 (tick 数) |
 
 **返回值:** `HAL_OK`=成功，`HAL_TIMEOUT`=超时或参数无效（v2.0 起统一为 `hal_status_t`）
+
+**注意事项:** 等待/轮询与公平性限制同 `queue_send_timeout()`；数据存储本身为 FIFO，但被唤醒任务不保证最先取得数据。
 
 ### queue_empty / queue_full / queue_count
 
@@ -598,7 +603,9 @@ void event_group_set(
 **返回值:** 无
 
 **注意事项:**
-- 唤醒满足条件的等待任务后，会自动清除已触发的标志位
+- 唤醒满足条件的等待任务后，会自动清除已触发（命中）的标志位
+- **广播语义:** 同一事件组中所有满足条件的等待者会被一起唤醒，并共享同一命中位；清除仅执行一次，不是多消费者各得一份的队列语义。若多个任务等待同一标志，应用需明确由谁处理该事件
+- 可在 ISR 中调用（内部使用临界区）
 
 ### event_group_clear
 
@@ -641,6 +648,7 @@ hal_u8 event_group_wait(
 **注意事项:**
 - 调用后任务进入 WAITING 状态，直到事件满足
 - 满足条件后自动清除已触发的标志位
+- 多个等待同一标志的任务按广播语义同时唤醒并收到相同命中位（与 `event_group_set()` 一致）
 
 ### event_group_wait_timeout
 
@@ -662,7 +670,38 @@ hal_status_t event_group_wait_timeout(
 | wait_all | `EVENT_WAIT_ANY` 或 `EVENT_WAIT_ALL` |
 | timeout_ticks | 超时时间 (tick 数) |
 
-**返回值:** 触发的标志位 (成功) 或 0 (超时)
+**返回值:** `WAIT_OK` (`HAL_OK`)=事件满足，`WAIT_TIMEOUT` (`HAL_TIMEOUT`)=超时或参数无效
+
+**注意事项:** 此兼容接口不返回命中标志位；需要获取实际命中的 flags 时请使用 `event_group_wait_timeout_ex()`。超时会清理等待登记；广播语义见 `event_group_set()`。
+
+### event_group_wait_timeout_ex
+
+```c
+hal_status_t event_group_wait_timeout_ex(
+    event_group_t HAL_XDATA * eg,
+    hal_u8 flags,
+    hal_u8 wait_all,
+    hal_tick_t timeout_ticks,
+    hal_u8 * matched_flags
+);
+```
+
+带超时等待事件标志，并输出实际命中的标志位。
+
+| 参数 | 说明 |
+|------|------|
+| eg | 事件组指针 |
+| flags | 等待的标志位掩码 |
+| wait_all | `EVENT_WAIT_ANY` 或 `EVENT_WAIT_ALL` |
+| timeout_ticks | 超时时间 (tick 数) |
+| matched_flags | 输出实际命中的标志位；可为 `NULL` |
+
+**返回值:** `WAIT_OK` (`HAL_OK`) 或 `WAIT_TIMEOUT` (`HAL_TIMEOUT`)
+
+**注意事项:**
+- 入口先将 `*matched_flags` 清零；成功时写入实际命中的标志位（已自动从事件组清除），超时/无效参数时保持 0
+- 立即满足、阻塞后被唤醒以及超时清理均与 `event_group_wait_timeout()` 一致
+- 采用广播语义：多个等待者可被同一次 `event_group_set()` 唤醒并获得相同命中位
 
 ---
 
@@ -734,6 +773,8 @@ hal_status_t sem_take_timeout(
 
 **返回值:** `HAL_OK`=成功，`HAL_TIMEOUT`=超时或参数无效（v2.0 起统一为 `hal_status_t`）
 
+**注意事项:** `HAL_USE_WAIT_QUEUE=1` 时阻塞并由 `sem_give()` 唤醒；关闭时按 1 tick 轮询。唤醒按有效优先级选择，不保证严格 FIFO；被唤醒者仍需重新获取计数，期间可被其他就绪任务插队。
+
 ### sem_count
 
 ```c
@@ -787,9 +828,11 @@ hal_status_t mutex_take_timeout(
 );
 ```
 
-尝试获取互斥量，超时则放弃。启用 `HAL_USE_WAIT_QUEUE=1` 时通过等待队列事件唤醒；否则按 1 tick 轮询等待。
+尝试获取互斥量，超时则放弃。启用 `HAL_USE_WAIT_QUEUE=1` 时通过等待队列事件唤醒；否则按 1 tick 轮询等待。超时/取消会清理等待登记并沿等待链回退优先级继承。
 
 **返回值:** `HAL_OK` (成功) 或 `HAL_TIMEOUT` (超时)
+
+**注意事项:** 唤醒等待者后仍需重新竞争锁，不保证严格 FIFO，其他就绪任务可能插队；时间敏感应用不应依赖等待顺序。
 
 ### mutex_give
 
@@ -946,7 +989,7 @@ void sw_timer_process(void);
 **注意事项:**
 - 递减运行中定时器的剩余时间
 - 非 daemon 模式：到期直接在 tick ISR 中调用回调函数，回调必须短小且不得阻塞；周期定时器到期后自动重置剩余时间
-- daemon 模式（`HAL_USE_TIMER_DAEMON=1`）：到期只增加 `pending_count` 并唤醒 daemon 任务，由 `sw_timer_dispatch_pending()` 在任务上下文调用回调
+- daemon 模式（`HAL_USE_TIMER_DAEMON=1`）：到期只增加 `pending_count`（每槽上限 255）并唤醒 daemon 任务，由 `sw_timer_dispatch_pending()` 在任务上下文调用回调；每槽每次调用最多分发 1 个 pending，积压 N 次需 N 轮（daemon 任务循环会持续分发，但延迟随积压增长）
 - 周期/单次定时器停止时清空待分发计数
 
 ---

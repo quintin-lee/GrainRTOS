@@ -162,7 +162,9 @@ hal_tick_t sw_timer_get_remaining(hal_u8 timer_id);
  * 当剩余时间为 0 时，执行回调函数并根据模式处理。
  * 
  * @note 该函数由系统 tick ISR 调用，应用代码不应直接调用
- * @warning 回调在中断上下文中执行，应保持简短
+ * @warning 非 daemon 模式下回调直接在中断上下文执行，应保持简短且不可调用
+ *          阻塞 API；daemon 模式下本函数仅在临界区内登记 `pending_count`
+ *          （每槽上限 255），由守护任务在任务上下文分发。
  */
 void sw_timer_process(void);
 
@@ -176,6 +178,10 @@ hal_task_id_t sw_timer_start_daemon(void);
 
 /**
  * @brief 在任务上下文中分发当前所有待处理的定时器回调（单轮快照）
+ *
+ * 每个槽位在单次调用中最多分发 1 个 pending，因此积压 `N` 次到期时需调用
+ * `N` 轮（或由 daemon 任务循环调用）才能清空；回调在临界区外执行。
+ * 缺少轮询/调度可能导致积压回调延迟执行。
  *
  * @return 本轮实际执行的回调数量
  */

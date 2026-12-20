@@ -1193,5 +1193,23 @@ void test_sw_timer_daemon_mode(void) {
                 "Stopping EXPIRED timer clears pending count");
     TEST_ASSERT(g_daemon_cb_count == 2,
                 "Stopped expired timer does not run callback");
+
+    /* Backlog stress: 1-tick periodic timer accumulates 5 pending firings while
+     * daemon dispatch is paused; each call drains at most one per slot and
+     * repeated calls must deliver every firing without loss. */
+    hal_u8 tid_fast = sw_timer_create(1, TIMER_MODE_PERIODIC, daemon_test_cb);
+    TEST_ASSERT(tid_fast != HAL_TASK_ID_INVALID, "Fast periodic timer created");
+    sim_ticks(5);
+    hal_u8 drained = 0;
+    hal_u8 i;
+    for (i = 0; i < 5; i++) {
+        TEST_ASSERT(sw_timer_dispatch_pending() == 1,
+                    "Each dispatch drains one backlogged firing");
+        drained++;
+    }
+    TEST_ASSERT(drained == 5, "All five backlogged firings dispatched");
+    TEST_ASSERT(sw_timer_dispatch_pending() == 0, "Fast timer backlog empty");
+    TEST_ASSERT(g_daemon_cb_count == 7, "All deferred plus backlog callbacks ran");
+    sw_timer_delete(tid_fast);
 }
 #endif

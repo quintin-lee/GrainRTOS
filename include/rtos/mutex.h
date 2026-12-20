@@ -17,6 +17,14 @@
  * - 保护共享数据结构
  * - 临界区互斥访问
  * - 资源独占保护
+ *
+ * @par 调度与公平性:
+ * - `mutex_give()` 按等待任务的有效优先级选择唤醒对象（同优先级按槽位顺序），
+ *   不保证严格 FIFO。被唤醒任务恢复后需重新竞争锁，期间可能被其他就绪任务插队，
+ *   因此不保证无饥饿；时间敏感场景应避免依赖唤醒顺序。
+ * - 启用 `HAL_USE_WAIT_QUEUE=1` 时超时等待阻塞在等待队列上；
+ *   `HAL_USE_WAIT_QUEUE=0` 时 `mutex_take_timeout()` 以 `task_delay(1)` 每 tick 轮询，
+ *   响应延迟与 CPU 唤醒开销更高。
  */
 
 #ifndef MUTEX_H
@@ -70,6 +78,10 @@ hal_u8 mutex_take(mutex_t HAL_XDATA * mtx);
  * 
  * 尝试获取锁，如果锁已被持有则等待指定时间。
  * 等待期间会触发优先级继承机制。
+ *
+ * @note `HAL_USE_WAIT_QUEUE=1` 时在等待队列上阻塞并由释放者唤醒；
+ *       `HAL_USE_WAIT_QUEUE=0` 时按 1 tick 轮询。超时/取消只清理当前等待
+ *       登记并沿等待链回退优先级继承；唤醒后仍需重新竞争锁。
  * 
  * @param mtx           互斥锁指针
  * @param timeout_ticks 超时时间（tick 数）
@@ -81,7 +93,8 @@ hal_status_t mutex_take_timeout(mutex_t HAL_XDATA * mtx, hal_tick_t timeout_tick
  * @brief 释放互斥锁
  * 
  * 释放锁并恢复持有者的原始优先级（如果发生过优先级继承）。
- * 如果有任务在等待，唤醒优先级最高的等待任务。
+ * 如果有任务在等待，唤醒有效优先级最高的等待任务；被唤醒任务需重新竞争锁，
+ * 不保证严格 FIFO，其他就绪任务可能先获取锁（见模块公平性说明）。
  * 
  * @param mtx  互斥锁指针
  * @return 1=成功释放, 0=调用者不是锁的持有者
