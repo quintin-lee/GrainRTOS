@@ -1264,5 +1264,43 @@ void test_sw_timer_daemon_mode(void) {
     TEST_ASSERT(sw_timer_dispatch_pending() == 0, "Fast timer backlog empty");
     TEST_ASSERT(g_daemon_cb_count == 7, "All deferred plus backlog callbacks ran");
     sw_timer_delete(tid_fast);
+
+    /* Restarting a timer must discard its old queued firing so only the new
+     * interval can produce a callback. */
+    hal_u8 tid_restart = sw_timer_create(1, TIMER_MODE_ONE_SHOT, daemon_test_cb);
+    TEST_ASSERT(tid_restart != HAL_TASK_ID_INVALID, "Restart test timer created");
+    sim_ticks(1);
+    TEST_ASSERT(sw_timer_get_state(tid_restart) == TIMER_STATE_EXPIRED,
+                "Restart test one-shot expired with queued firing");
+    sw_timer_start(tid_restart);
+    TEST_ASSERT(sw_timer_dispatch_pending() == 0,
+                "Restart clears stale pending firing");
+    TEST_ASSERT(g_daemon_cb_count == 7,
+                "Restart does not run stale callback");
+    sim_ticks(1);
+    TEST_ASSERT(sw_timer_dispatch_pending() == 1,
+                "Restarted timer fires after new interval");
+    TEST_ASSERT(g_daemon_cb_count == 8,
+                "Restarted callback executed exactly once");
+    sw_timer_delete(tid_restart);
+
+    /* Bounded dispatch batch: leave backlog after the configured budget so
+     * the daemon task can block/yield and lower-priority tasks are not starved. */
+    hal_u8 tid_batch = sw_timer_create(1, TIMER_MODE_PERIODIC, daemon_test_cb);
+    TEST_ASSERT(tid_batch != HAL_TASK_ID_INVALID, "Batch test timer created");
+    sim_ticks((hal_u8)(HAL_TIMER_DAEMON_BATCH_ROUNDS + 2));
+    TEST_ASSERT(sw_timer_dispatch_batch() == HAL_TIMER_DAEMON_BATCH_ROUNDS,
+                "Batch dispatch respects configured round budget");
+    TEST_ASSERT(g_daemon_cb_count == (int)(8 + HAL_TIMER_DAEMON_BATCH_ROUNDS),
+                "Bounded batch executes exactly budgeted callbacks");
+    TEST_ASSERT(sw_timer_dispatch_pending() == 1,
+                "First backlog firing remains after bounded batch");
+    TEST_ASSERT(sw_timer_dispatch_pending() == 1,
+                "Second backlog firing remains after bounded batch");
+    TEST_ASSERT(sw_timer_dispatch_pending() == 0,
+                "Backlog drained after bounded batch");
+    TEST_ASSERT(g_daemon_cb_count == (int)(10 + HAL_TIMER_DAEMON_BATCH_ROUNDS),
+                "All backlog callbacks executed after batch remainder");
+    sw_timer_delete(tid_batch);
 }
 #endif

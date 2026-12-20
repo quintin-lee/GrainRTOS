@@ -46,6 +46,16 @@
 #define HAL_TIMER_DAEMON_STACK_SIZE  256
 #endif
 #endif
+
+/** @brief 守护任务单批最大分发轮数
+ *  每轮每槽最多分发 1 个 pending；达到上限仍有积压时守护任务会延时
+ *  1 tick 让出 CPU，避免高频定时器持续积压时饿死低优先级任务。 */
+#ifndef HAL_TIMER_DAEMON_BATCH_ROUNDS
+#define HAL_TIMER_DAEMON_BATCH_ROUNDS  8
+#endif
+#if (HAL_TIMER_DAEMON_BATCH_ROUNDS < 1) || (HAL_TIMER_DAEMON_BATCH_ROUNDS > 63)
+#error "HAL_TIMER_DAEMON_BATCH_ROUNDS must be in range 1..63"
+#endif
 #endif
 
 /** @brief 定时器回调函数类型，无参数无返回值 */
@@ -113,7 +123,8 @@ hal_u8 sw_timer_create(hal_tick_t interval, hal_u8 mode, timer_callback_t callba
  * @brief 启动/重启定时器
  * 
  * 将定时器的剩余时间设置为 interval，开始倒计时。
- * 如果定时器已在运行，则重新开始倒计时。
+ * 如果定时器已在运行，则重新开始倒计时；daemon 模式下会清除该定时器
+ * 尚未分发的旧 pending 计数，确保重启后只按新周期触发。
  * 
  * @param timer_id  定时器 ID
  */
@@ -186,6 +197,17 @@ hal_task_id_t sw_timer_start_daemon(void);
  * @return 本轮实际执行的回调数量
  */
 hal_u8 sw_timer_dispatch_pending(void);
+
+/**
+ * @brief 有界批量分发待处理回调
+ *
+ * 最多执行 `HAL_TIMER_DAEMON_BATCH_ROUNDS` 轮 `sw_timer_dispatch_pending()`，
+ * 单批最多分发 `HAL_TIMER_DAEMON_BATCH_ROUNDS * SOFTWARE_TIMER_MAX` 个回调。
+ * 仍有积压时由守护任务在批间延时让出 CPU。
+ *
+ * @return 本批实际执行的回调总数
+ */
+hal_u8 sw_timer_dispatch_batch(void);
 
 /**
  * @brief 获取软件定时器守护任务 ID

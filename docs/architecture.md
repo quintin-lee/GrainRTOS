@@ -353,15 +353,22 @@ event_group_set(eg, FLAG_A):
 sw_timer_stop():
   对非 UNUSED 槽位置 EXPIRED 并清零 pending_count（含已到期单次定时器的待分发回调；
   UNUSED 槽位保持 UNUSED）。
+
+sw_timer_start():
+  重装 remaining=interval 并置 RUNNING；daemon 模式下同时清零 pending_count，
+  丢弃旧到期事件，避免重启后旧回调与新周期重复触发。
 ```
 
 - 非 daemon 模式回调在 tick ISR 中执行，必须短小且不得阻塞/调用可能睡眠的 API。
 - `HAL_USE_TIMER_DAEMON=1` 时回调由 daemon 任务在任务上下文延迟分发；8051 默认
   `HAL_TIMER_DAEMON_STACK_SIZE=96`（16B 上下文帧加调用栈余量），其他平台 256B。
 - `sw_timer_dispatch_pending()` 每槽每次调用最多分发 1 个 pending（`pending_count`
-  上限 255）；daemon 任务循环调用以清空积压，持续到期时延迟随积压增长（测试覆盖
-  2 次/5 次积压逐轮分发与 stop 清除）。回调在临界区外执行；`sw_timer_stop/delete`
-  清 `pending_count`，但不会撤销已进入分发取回调的当次执行。
+  上限 255）；`sw_timer_dispatch_batch()` 每批最多执行
+  `HAL_TIMER_DAEMON_BATCH_ROUNDS`（默认 8）轮。daemon 任务调用 batch，若达到批量
+  上限后仍有积压则 `task_delay(1)` 让出 CPU，避免高频定时器长期积压时饿死低优先级
+  任务（测试覆盖 2/5 次积压逐轮分发、重启清 pending、有界批量与 stop 清除）。回调
+  在临界区外执行；`sw_timer_stop/delete/start` 清 `pending_count`，但不会撤销已进入
+  分发取回调的当次执行。
 - 超时任务由 tick 置 READY 后，`wait_mtx/wait_obj/wait_eg` 等字段可能保留到包装函数
   恢复运行时清理；挂起/删除/恢复路径会显式取消等待登记，避免长期残留。
 
@@ -666,7 +673,7 @@ CI 在 Host 测试前还会执行 `scripts/check_static_analysis.sh`（cppcheck
 | 无独立 idle 任务 | 全阻塞依赖 8051 idle-wait 循环；STM32 有静态 idle 栈兜底但不会恢复应用任务 | 必须至少保留一个可运行任务；删除最后一个任务/全阻塞后应用无法推进 |
 | 同步唤醒与轮询 | mutex/sem/queue 按有效优先级唤醒且唤醒后重试，非严格 FIFO，可插队/饥饿；`HAL_USE_WAIT_QUEUE=0` 每 tick 轮询 | 不保证唤醒顺序/无饥饿；裁剪模式延迟与 CPU 开销更高 |
 | 事件组广播 | 一次 set 唤醒所有满足者并共享命中位，统一清位一次 | 多等待者会同时消费同一事件；非独占队列语义 |
-| 定时器 daemon 积压 | 每槽每次 `dispatch` 最多 1 个 pending，上限 255 | 高频/长时间不调度会延迟回调；非 daemon 回调运行在 ISR 上下文 |
+| 定时器 daemon 积压 | 每槽每次 `dispatch` 最多 1 个 pending，上限 255；每批最多 `HAL_TIMER_DAEMON_BATCH_ROUNDS` 轮，仍有积压则延时 1 tick 让出 CPU | 高频/长时间不调度会延迟回调但不会以满优先级永久饿死低优先级任务；非 daemon 回调运行在 ISR 上下文 |
 | 内存池预算 | `8051_standard` 128B 池只能容纳 3 个 32B 动态栈；`mem_free` 用差值范围检查避免 16 位回绕，`mem_available` 饱和加 | 第 4 个动态任务需扩池或外扩 XRAM；损坏元数据仍需上层防护 |
 | 16 位地址/长度 | 8051 `task_sp_len` 为 8 位（快照上限 255B）；指针/大小受 `hal_size_t` 限制 | 栈/池尺寸须满足配置与预算，真机压力验证不可省略 |
 | Pulse/外部模拟器记录 | 仓库无对应脚本或可复现日志 | 不计入自动化验证，需真机/自行复现 |

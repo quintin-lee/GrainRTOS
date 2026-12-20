@@ -132,6 +132,10 @@ void sw_timer_start(hal_u8 timer_id) {
     if (timer_pool[timer_id].state != TIMER_STATE_UNUSED) {
         timer_pool[timer_id].remaining = timer_pool[timer_id].interval;
         timer_pool[timer_id].state = TIMER_STATE_RUNNING;
+#if HAL_USE_TIMER_DAEMON
+        /* 重启使旧到期事件失效，避免旧 pending 与新周期重复触发 */
+        timer_pool[timer_id].pending_count = 0;
+#endif
     }
     hal_exit_critical();
 }
@@ -333,22 +337,48 @@ hal_u8 sw_timer_dispatch_pending(void) {
     return dispatched;
 }
 
+hal_u8 sw_timer_dispatch_batch(void) {
+    hal_u8 total = 0;
+    hal_u8 round;
+
+    for (round = 0; round < HAL_TIMER_DAEMON_BATCH_ROUNDS; round++) {
+        hal_u8 dispatched = sw_timer_dispatch_pending();
+        if (dispatched == 0) {
+            break;
+        }
+        total = (hal_u8)(total + dispatched);
+    }
+    return total;
+}
+
 static void sw_timer_daemon_task(void) {
     while (1) {
-        if (!sw_timer_dispatch_pending()) {
+        hal_u8 handled = sw_timer_dispatch_batch();
+
+        if (handled > 0) {
+            hal_u8 more;
             hal_enter_critical();
-            if (!sw_timer_pending_any) {
-#if HAL_USE_WAIT_QUEUE
-                kernel_wait_on((void HAL_XDATA *)&sw_timer_pending_any, WAIT_OBJ_TIMER, 0);
-#else
-                task_table[current_task].delay_ticks = 0;
-                task_table[current_task].state = TASK_WAITING;
-#endif
-                hal_exit_critical();
-                task_yield();
-            } else {
-                hal_exit_critical();
+            more = sw_timer_pending_any;
+            hal_exit_critical();
+            if (more) {
+                /* 达到批量上限仍有积压：阻塞 1 tick，让同/低优先级任务运行 */
+                task_delay(1);
             }
+            continue;
+        }
+
+        hal_enter_critical();
+        if (!sw_timer_pending_any) {
+#if HAL_USE_WAIT_QUEUE
+            kernel_wait_on((void HAL_XDATA *)&sw_timer_pending_any, WAIT_OBJ_TIMER, 0);
+#else
+            task_table[current_task].delay_ticks = 0;
+            task_table[current_task].state = TASK_WAITING;
+#endif
+            hal_exit_critical();
+            task_yield();
+        } else {
+            hal_exit_critical();
         }
     }
 }
