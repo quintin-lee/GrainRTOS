@@ -118,6 +118,11 @@ void timer0_isr(void) HAL_INTERRUPT HAL_ISR_TIMER0 __naked {
         subb a, #2
         jc   0009$
 
+        /* Block nested high-priority ISRs while swapping IDATA<->XDATA stacks
+         * and rewriting SP. On 8051, hardware inhibits interrupts for the
+         * instruction immediately after modifying IE, so `setb ea; reti`
+         * exits atomically without opening a preemption window on the stack. */
+        clr  ea
         mov  _hal_swap_sp, sp
         mov  _hal_in_isr, #1
         lcall _hal_sdcc_save_and_schedule
@@ -152,6 +157,7 @@ void timer0_isr(void) HAL_INTERRUPT HAL_ISR_TIMER0 __naked {
         pop  psw
         pop  b
         pop  acc
+        setb ea
         reti
     __endasm;
 }
