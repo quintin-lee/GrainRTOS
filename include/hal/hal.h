@@ -40,13 +40,11 @@
 #elif defined(__IAR__)
     #include "hal/hal_iar_8051.h"
     #include "hal/hal_types.h"
-#elif defined(__ARMCC_VERSION) || defined(__GNUC__)
+#elif defined(__ARMCC_VERSION) || defined(STM32F103xB) || defined(STM32F407xx) || defined(USE_HAL_DRIVER)
     /* STM32: hal_stm32.h 已包含所有类型定义 */
     #include "hal/hal_stm32.h"
 #else
-    #warning "Unknown compiler, using SDCC 8051 defaults"
-    #include "hal/hal_sdcc_8051.h"
-    #include "hal/hal_types.h"
+    #error "Unknown platform: define HOST_TEST, an 8051 compiler macro (__SDCC/SDCC/__KEIL__/__C51__/__IAR__), or STM32 device macros"
 #endif
 
 #include "hal/hal_gpio.h"

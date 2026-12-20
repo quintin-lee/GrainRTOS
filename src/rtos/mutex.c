@@ -160,7 +160,6 @@ void mutex_init(mutex_t HAL_XDATA * mtx) {
     if (mtx == (mutex_t HAL_XDATA *)HAL_NULL) return;
     mtx->locked = 0;
     mtx->owner = HAL_TASK_ID_INVALID;
-    mtx->original_priority = HAL_PRIORITY_IDLE;
     mtx->wait_prio = 0xFF;
     mtx->wait_count = 0;
     mtx->next_owned = (mutex_t HAL_XDATA *)HAL_NULL;
@@ -186,7 +185,6 @@ hal_u8 mutex_take(mutex_t HAL_XDATA * mtx) {
         /* 锁空闲，获取锁并加入持有链表 */
         mtx->locked = 1;
         mtx->owner = current_task;
-        mtx->original_priority = task_table[current_task].base_priority;
         mtx->wait_prio = 0xFF;
         mtx->next_owned = task_table[current_task].owned_mutexes;
         task_table[current_task].owned_mutexes = mtx;
