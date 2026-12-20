@@ -60,6 +60,7 @@ void mutex_init(mutex_t HAL_XDATA * mtx);
  * 
  * @param mtx  互斥锁指针
  * @return 1=成功获取, 0=锁已被持有
+ * @note 锁已被他人持有时会立即触发优先级继承（见单元测试约定）
  */
 hal_u8 mutex_take(mutex_t HAL_XDATA * mtx);
 
@@ -71,7 +72,7 @@ hal_u8 mutex_take(mutex_t HAL_XDATA * mtx);
  * 
  * @param mtx           互斥锁指针
  * @param timeout_ticks 超时时间（tick 数）
- * @return WAIT_OK=成功获取, WAIT_TIMEOUT=超时
+ * @return HAL_OK=成功获取, HAL_TIMEOUT=超时
  */
 hal_u8 mutex_take_timeout(mutex_t HAL_XDATA * mtx, hal_tick_t timeout_ticks);
 

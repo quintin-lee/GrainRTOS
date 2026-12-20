@@ -59,8 +59,10 @@
 /** @brief 初始化硬件定时器（产生系统 tick） */
 void hal_timer_init(void);
 
-/** @brief 定时器中断服务例程 */
+#ifdef HOST_TEST
+/** @brief 定时器中断服务例程（仅主机测试模拟桩实现） */
 void hal_timer_isr(void);
+#endif
 
 /** @brief 获取系统 tick 计数 */
 hal_tick_count_t hal_get_tick_count(void);

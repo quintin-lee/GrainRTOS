@@ -20,8 +20,8 @@ mkdir -p "$BUILD_DIR"
 # Common include paths
 INCLUDES="-I$PROJECT_DIR/include -I$PROJECT_DIR/include/rtos -I$PROJECT_DIR/include/hal -I$PROJECT_DIR/test"
 
-# Enable all features for comprehensive testing
-FEATURES="-DHOST_TEST -DHAL_USE_MUTEX=1 -DHAL_USE_SEMAPHORE=1 -DHAL_USE_EVENT=1 -DHAL_USE_QUEUE=1 -DHAL_USE_SOFTWARE_TIMER=1 -DHAL_USE_STACK_CANARY=1 -DHAL_TIME_SLICE=3"
+# Enable all features for comprehensive testing (allow HOST_TEST_FLAGS override)
+FEATURES="${HOST_TEST_FLAGS:--DHOST_TEST -DHAL_USE_MUTEX=1 -DHAL_USE_SEMAPHORE=1 -DHAL_USE_EVENT=1 -DHAL_USE_QUEUE=1 -DHAL_USE_SOFTWARE_TIMER=1 -DHAL_USE_STACK_CANARY=1 -DHAL_TIME_SLICE=3}"
 WARN_FLAGS="-Wall -Wextra"
 if [ "${HOST_SANITIZE:-0}" = "1" ]; then
     WARN_FLAGS="$WARN_FLAGS -fsanitize=address,undefined -fno-omit-frame-pointer -g"

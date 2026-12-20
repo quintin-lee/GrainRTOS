@@ -8,11 +8,11 @@
  * Each task runs on the shared IDATA stack and swaps its active slice
  * IDATA[base..SP] into/out of its XDATA stack_base buffer on switch.
  *
- * Ascending initial frame layout in XDATA[0..14]:
- *   [0] PCL, [1] PCH, [2] ACC, [3] B, [4] PSW, [5] DPL, [6] DPH, [7..14] R0..R7
+ * Ascending initial frame layout in XDATA[0..15] (aligned with SDCC port):
+ *   [0] PCL, [1] PCH, [2] ACC, [3] B, [4] PSW, [5] DPL, [6] DPH, [7..14] R0..R7, [15] BP
  */
 
-#define CONTEXT_FRAME_SIZE 15
+#define CONTEXT_FRAME_SIZE 16
 
 extern tcb_t HAL_XDATA task_table[MAX_TASKS];
 extern hal_task_id_t current_task;

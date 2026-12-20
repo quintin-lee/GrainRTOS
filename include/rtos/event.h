@@ -98,7 +98,7 @@ hal_u8 event_group_wait(event_group_t HAL_XDATA * eg, hal_u8 flags, hal_u8 wait_
  * @param flags         期望等待的标志位掩码
  * @param wait_all      等待模式：EVENT_WAIT_ANY 或 EVENT_WAIT_ALL
  * @param timeout_ticks 超时时间（tick 数）
- * @return WAIT_OK=事件满足, WAIT_TIMEOUT=超时, WAIT_DELETED=等待对象被删除
+ * @return WAIT_OK=事件满足, WAIT_TIMEOUT=超时
  */
 hal_u8 event_group_wait_timeout(event_group_t HAL_XDATA * eg, hal_u8 flags, hal_u8 wait_all, hal_tick_t timeout_ticks);
 

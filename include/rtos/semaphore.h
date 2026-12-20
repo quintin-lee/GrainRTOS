@@ -73,7 +73,7 @@ hal_u8 sem_give(semaphore_t HAL_XDATA * sem);
  * 
  * @param sem           信号量指针
  * @param timeout_ticks 超时时间（tick 数）
- * @return WAIT_OK=成功获取, WAIT_TIMEOUT=超时
+ * @return 1=成功获取, 0=超时
  */
 hal_u8 sem_take_timeout(semaphore_t HAL_XDATA * sem, hal_tick_t timeout_ticks);
 

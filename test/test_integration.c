@@ -769,3 +769,79 @@ void test_static_task_and_observability(void) {
     TEST_ASSERT(HAL_TICK_BEFORE((hal_tick_count_t)4, (hal_tick_count_t)(max_t - 5)) == 0,
                 "HAL_TICK_BEFORE false after wrap-around");
 }
+
+/* --- Test 18: Review regression guards (canary, 8B align, sw_timer mode, PI waiter delete/set_prio) --- */
+void test_review_regression_guards(void) {
+    TEST_CASE("Test 18: Review Regression Guards");
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+    reset_state();
+
+    /* 1. 8-byte alignment for heap allocations on Host/Cortex-M */
+    hal_ptr_t a1 = mem_alloc(3);
+    hal_ptr_t a2 = mem_alloc(5);
+    TEST_ASSERT(a1 != HAL_NULL && (((uintptr_t)a1) & 7U) == 0, "First alloc 8-byte aligned");
+    TEST_ASSERT(a2 != HAL_NULL && (((uintptr_t)a2) & 7U) == 0, "Second alloc 8-byte aligned");
+    mem_free(a1);
+    mem_free(a2);
+
+#if HAL_USE_STACK_CANARY
+    /* 2. mem_check_stack_canary must NOT false-positive on initialized/active task stack */
+    hal_u8 sbuf[64];
+    mem_init_stack_canary(HAL_NULL, 64);
+    TEST_ASSERT(mem_check_stack_canary(HAL_NULL, 64) == 0, "Canary NULL returns 0");
+    mem_init_stack_canary(sbuf, sizeof(sbuf));
+    hal_context_init_stack_slot(0, sbuf, sizeof(sbuf), dummy_task_a);
+    TEST_ASSERT(mem_check_stack_canary(sbuf, sizeof(sbuf)) == 1, "Active stack canary remains intact");
+    sbuf[0] = 0x00;
+    TEST_ASSERT(mem_check_stack_canary(sbuf, sizeof(sbuf)) == 0, "Corrupted growth boundary detected");
+#endif
+
+#if HAL_USE_SOFTWARE_TIMER
+    /* 3. sw_timer_create rejects invalid mode; sw_timer_stop preserves UNUSED */
+    sw_timer_init();
+    TEST_ASSERT(sw_timer_create(5, 99, integration_timer_cb) == HAL_TASK_ID_INVALID,
+                "Invalid sw_timer mode rejected");
+    sw_timer_stop(0);
+    TEST_ASSERT(sw_timer_get_state(0) == TIMER_STATE_UNUSED, "sw_timer_stop keeps UNUSED slot");
+#endif
+
+#if HAL_USE_MUTEX && HAL_USE_WAIT_QUEUE
+    /* 4. task_set_priority on waiting mutex task propagates PI; deleting waiter decrements wait_count */
+    mutex_t HAL_XDATA mtx;
+    mutex_init(&mtx);
+    hal_task_id_t id_low = task_create(dummy_task_a, HAL_PRIORITY_LOW, 32);
+    hal_task_id_t id_mid = task_create(dummy_task_b, HAL_PRIORITY_NORMAL, 32);
+    current_task = id_low;
+    task_table[id_low].state = TASK_RUNNING;
+    TEST_ASSERT(mutex_take(&mtx) == 1, "Low locks mtx");
+
+    current_task = id_mid;
+    task_table[id_mid].state = TASK_WAITING;
+    task_table[id_mid].wait_mtx = &mtx;
+    mtx.wait_count = 1;
+    task_set_priority(id_mid, HAL_PRIORITY_HIGH);
+    TEST_ASSERT(task_table[id_low].priority == HAL_PRIORITY_HIGH,
+                "Raising waiting task prio propagates PI to owner");
+
+    task_delete(id_mid);
+    TEST_ASSERT(mtx.wait_count == 0, "Deleting waiting task decrements wait_count");
+    TEST_ASSERT(task_table[id_low].priority == HAL_PRIORITY_LOW,
+                "Deleting waiting task clears phantom PI boost");
+#endif
+
+#if HAL_USE_EVENT
+    /* 5. task_suspend + task_resume clears wait_eg_flags so wait_timeout returns WAIT_TIMEOUT */
+    event_group_t HAL_XDATA eg;
+    event_group_init(&eg);
+    hal_task_id_t id_ev = task_create(dummy_task_c, HAL_PRIORITY_NORMAL, 32);
+    current_task = id_ev;
+    task_table[id_ev].state = TASK_RUNNING;
+    task_table[id_ev].wait_eg = &eg;
+    task_table[id_ev].wait_eg_flags = 0x01;
+    task_table[id_ev].state = TASK_SUSPENDED;
+    task_resume(id_ev);
+    TEST_ASSERT(task_table[id_ev].wait_eg_flags == 0, "task_resume clears wait_eg_flags");
+#endif
+}

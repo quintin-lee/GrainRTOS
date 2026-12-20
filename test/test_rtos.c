@@ -2941,6 +2941,7 @@ extern void test_mutex_multilock_chain_and_delete(void);
 extern void test_wait_queue_and_null_guards(void);
 #endif
 extern void test_static_task_and_observability(void);
+extern void test_review_regression_guards(void);
 
 // ============================================================
 // Main
@@ -3118,6 +3119,7 @@ int main(void) {
     test_wait_queue_and_null_guards();
 #endif
     test_static_task_and_observability();
+    test_review_regression_guards();
 
     return test_finish();
 }
