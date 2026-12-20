@@ -132,9 +132,13 @@ void hal_context_switch(void) {
  * [bottom]
  * @endcode
  */
-void hal_context_init_stack_slot(hal_task_id_t slot, hal_u8 HAL_XDATA * stack, hal_size_t stack_size, hal_func_ptr_t task_func) {
-    (void)slot;
+hal_status_t hal_context_init_stack_slot(hal_task_id_t slot, hal_u8 HAL_XDATA * stack, hal_size_t stack_size, hal_func_ptr_t task_func) {
+    if (slot >= MAX_TASKS || stack == (hal_u8 HAL_XDATA *)HAL_NULL ||
+        stack_size < CONTEXT_FRAME_SIZE || task_func == (hal_func_ptr_t)HAL_NULL) {
+        return HAL_INVALID_PARAM;
+    }
     hal_context_init_stack(stack, stack_size, task_func);
+    return HAL_OK;
 }
 
 void hal_context_init_stack(hal_u8 HAL_XDATA * stack, hal_size_t stack_size, hal_func_ptr_t task_func) {

@@ -57,13 +57,32 @@ static void hal_stm32_idle_task(void) {
 static hal_u8 * hal_stm32_build_frame(hal_u8 * stack, hal_size_t stack_size, hal_func_ptr_t task_func) {
     hal_u32 * sp;
     hal_u8 i;
+    uintptr_t base;
+    uintptr_t limit;
+    uintptr_t top;
+    const uintptr_t frame_bytes = (uintptr_t)(STM32_INIT_FRAME_WORDS * sizeof(hal_u32));
 
-    if (stack == (hal_u8 *)HAL_NULL || stack_size < (STM32_INIT_FRAME_WORDS * sizeof(hal_u32))) {
+    if (stack == (hal_u8 *)HAL_NULL || task_func == (hal_func_ptr_t)HAL_NULL ||
+        (uintptr_t)stack_size < frame_bytes) {
         return (hal_u8 *)HAL_NULL;
     }
 
-    /* Align stack top down to 8 bytes (AAPCS requirement) */
-    sp = (hal_u32 *)(((uintptr_t)(stack + stack_size)) & ~((uintptr_t)0x07));
+    base = (uintptr_t)stack;
+    if (frame_bytes > (uintptr_t)-1 - base) {
+        return (hal_u8 *)HAL_NULL;
+    }
+    limit = base + (uintptr_t)stack_size;
+    if (limit < base) {
+        return (hal_u8 *)HAL_NULL;
+    }
+
+    /* Align stack top down to 8 bytes (AAPCS requirement) and ensure the
+     * complete 17-word frame still fits above the buffer base. */
+    top = limit & ~((uintptr_t)0x07);
+    if (top < base || (top - base) < frame_bytes) {
+        return (hal_u8 *)HAL_NULL;
+    }
+    sp = (hal_u32 *)top;
 
     /* Hardware exception frame (popped automatically on EXC_RETURN) */
     *(--sp) = 0x01000000UL;          /* xPSR (Thumb state) */
@@ -130,6 +149,24 @@ void hal_stm32_start_first_task(void) {
     );
 }
 
+/* Return 1 when psp lies inside [base, base + size), guarding overflow. */
+static hal_u8 hal_stm32_psp_valid(const hal_u8 * base, hal_size_t size, const hal_u8 * psp) {
+    uintptr_t start;
+    uintptr_t limit;
+    uintptr_t p;
+
+    if (base == (const hal_u8 *)HAL_NULL || psp == (const hal_u8 *)HAL_NULL || size == 0) {
+        return 0;
+    }
+    start = (uintptr_t)base;
+    if ((uintptr_t)size > (uintptr_t)-1 - start) {
+        return 0;
+    }
+    limit = start + (uintptr_t)size;
+    p = (uintptr_t)psp;
+    return (p >= start && p < limit) ? 1 : 0;
+}
+
 /* C helper called from naked PendSV_Handler to avoid hardcoded TCB offsets. */
 hal_u8 * hal_stm32_switch_context(hal_u8 * saved_psp) {
     hal_u32 primask;
@@ -141,28 +178,42 @@ hal_u8 * hal_stm32_switch_context(hal_u8 * saved_psp) {
 
     if (saved_psp != (hal_u8 *)HAL_NULL) {
         if (stm32_in_idle) {
-            if (saved_psp < stm32_idle_stack) {
+            if (!hal_stm32_psp_valid(stm32_idle_stack, (hal_size_t)sizeof(stm32_idle_stack), saved_psp)) {
                 hal_stack_overflow_hook(HAL_TASK_ID_INVALID);
+            } else {
+                stm32_idle_psp = saved_psp;
             }
-            stm32_idle_psp = saved_psp;
-        } else if (current_task >= 0 && current_task < num_tasks) {
-            if (task_table[current_task].stack_base != (hal_u8 *)HAL_NULL &&
-                saved_psp < task_table[current_task].stack_base) {
-                hal_stack_overflow_hook(current_task);
+        } else if (current_task < num_tasks) {
+            if (task_table[current_task].state != TASK_DELETED) {
+                if (!hal_stm32_psp_valid(task_table[current_task].stack_base,
+                                         task_table[current_task].stack_size, saved_psp)) {
+                    hal_stack_overflow_hook(current_task);
+                } else {
+                    task_table[current_task].stack_ptr = saved_psp;
+                }
             }
-            task_table[current_task].stack_ptr = saved_psp;
         }
     }
 
     scheduler();
 
-    if (current_task >= 0 && current_task < num_tasks &&
+    if (current_task < num_tasks &&
         task_table[current_task].state == TASK_RUNNING) {
         stm32_in_idle = 0;
 #if defined(HAL_USE_NEWLIB_REENT) && HAL_USE_NEWLIB_REENT
         _impure_ptr = &task_table[current_task].reent;
 #endif
         next_psp = task_table[current_task].stack_ptr;
+        if (!hal_stm32_psp_valid(task_table[current_task].stack_base,
+                                 task_table[current_task].stack_size, next_psp)) {
+            hal_stack_overflow_hook(current_task);
+            if (stm32_idle_psp != (hal_u8 *)HAL_NULL) {
+                stm32_in_idle = 1;
+                next_psp = stm32_idle_psp;
+            } else {
+                next_psp = saved_psp;
+            }
+        }
     } else if (stm32_idle_psp != (hal_u8 *)HAL_NULL) {
         /* No runnable user task: switch to dedicated WFI idle context */
         stm32_in_idle = 1;
@@ -176,13 +227,18 @@ hal_u8 * hal_stm32_switch_context(hal_u8 * saved_psp) {
 }
 
 /* Initialize 8-byte-aligned Cortex-M stack frame for an explicit TCB slot. */
-void hal_context_init_stack_slot(hal_task_id_t slot, hal_u8 HAL_XDATA * stack, hal_size_t stack_size, hal_func_ptr_t task_func) {
-    hal_u8 * sp = hal_stm32_build_frame((hal_u8 *)stack, stack_size, task_func);
+hal_status_t hal_context_init_stack_slot(hal_task_id_t slot, hal_u8 HAL_XDATA * stack, hal_size_t stack_size, hal_func_ptr_t task_func) {
+    hal_u8 * sp;
 
-    if (sp == (hal_u8 *)HAL_NULL || slot < 0 || slot >= MAX_TASKS) {
-        return;
+    if (slot >= MAX_TASKS || task_func == (hal_func_ptr_t)HAL_NULL) {
+        return HAL_INVALID_PARAM;
+    }
+    sp = hal_stm32_build_frame((hal_u8 *)stack, stack_size, task_func);
+    if (sp == (hal_u8 *)HAL_NULL) {
+        return HAL_INVALID_PARAM;
     }
     task_table[slot].stack_ptr = sp;
+    return HAL_OK;
 }
 
 /* Compatibility wrapper for callers that do not pass an explicit slot. */

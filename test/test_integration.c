@@ -202,6 +202,34 @@ void test_kernel_priority_validation(void) {
 #endif
 }
 
+/* --- Test 3c: HAL stack slot validation --- */
+void test_hal_stack_validation(void) {
+    TEST_CASE("Test 3c: HAL Stack Slot Validation");
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+    reset_state();
+
+    hal_u8 stack_buf[64];
+    TEST_ASSERT(hal_context_init_stack_slot(0, HAL_NULL, sizeof(stack_buf), dummy_task_a)
+                    == HAL_INVALID_PARAM,
+                "NULL stack rejected by context init");
+    TEST_ASSERT(hal_context_init_stack_slot(0, stack_buf, 8, dummy_task_a)
+                    == HAL_INVALID_PARAM,
+                "Too-small stack rejected by context init");
+    TEST_ASSERT(hal_context_init_stack_slot((hal_task_id_t)MAX_TASKS, stack_buf,
+                                            sizeof(stack_buf), dummy_task_a)
+                    == HAL_INVALID_PARAM,
+                "Out-of-range slot rejected by context init");
+    TEST_ASSERT(hal_context_init_stack_slot(0, stack_buf, sizeof(stack_buf), dummy_task_a)
+                    == HAL_OK,
+                "Valid stack slot initialized");
+
+    hal_task_id_t too_small = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 15);
+    TEST_ASSERT(too_small == HAL_TASK_ID_INVALID, "Too-small stack rejected by task_create");
+    TEST_ASSERT(get_num_tasks() == 0, "Rejected stack does not consume a slot");
+}
+
 /* --- Test 4: Priority preemption --- */
 void test_real_priority_preemption(void) {
     TEST_CASE("Test 4: Real Priority Preemption");

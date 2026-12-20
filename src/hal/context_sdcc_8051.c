@@ -268,12 +268,13 @@ void hal_start_first_task(void) __naked {
 }
 
 /* Initialize ascending 8051 context frame for an explicit TCB slot. */
-void hal_context_init_stack_slot(hal_task_id_t slot, hal_u8 HAL_XDATA * stack, hal_size_t stack_size, hal_func_ptr_t task_func) {
+hal_status_t hal_context_init_stack_slot(hal_task_id_t slot, hal_u8 HAL_XDATA * stack, hal_size_t stack_size, hal_func_ptr_t task_func) {
     hal_u16 func_addr;
     hal_u8 i;
 
-    if (stack == (hal_u8 HAL_XDATA *)HAL_NULL || stack_size < CONTEXT_FRAME_SIZE || slot >= MAX_TASKS) {
-        return;
+    if (stack == (hal_u8 HAL_XDATA *)HAL_NULL || stack_size < CONTEXT_FRAME_SIZE ||
+        slot >= MAX_TASKS || task_func == (hal_func_ptr_t)HAL_NULL) {
+        return HAL_INVALID_PARAM;
     }
 
     func_addr = (hal_u16)task_func;
@@ -288,6 +289,7 @@ void hal_context_init_stack_slot(hal_task_id_t slot, hal_u8 HAL_XDATA * stack, h
     }
 
     task_sp_len[slot] = CONTEXT_FRAME_SIZE;
+    return HAL_OK;
 }
 
 /* Compatibility wrapper (omitted on SDCC to save ~60B of 8KB Flash). */

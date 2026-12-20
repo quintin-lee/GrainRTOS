@@ -144,8 +144,10 @@ void hal_context_init_stack(hal_u8 HAL_XDATA * stack, hal_size_t stack_size, hal
 
 /**
  * @brief 按指定 TCB 槽位初始化任务栈（避免底层隐式扫描 task_table）
+ *
+ * @return HAL_OK 成功；参数/槽位无效或平台栈帧容量不足时返回 HAL_INVALID_PARAM
  */
-void hal_context_init_stack_slot(hal_task_id_t slot, hal_u8 HAL_XDATA * stack, hal_size_t stack_size, hal_func_ptr_t task_func);
+hal_status_t hal_context_init_stack_slot(hal_task_id_t slot, hal_u8 HAL_XDATA * stack, hal_size_t stack_size, hal_func_ptr_t task_func);
 
 /** @} */
 

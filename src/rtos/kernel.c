@@ -165,11 +165,13 @@ static hal_task_id_t task_init_slot(hal_u8 i, task_func_t task_func, hal_priorit
     mem_init_stack_canary(stack, stack_size);
 #endif
 
+    if (hal_context_init_stack_slot((hal_task_id_t)i, stack, stack_size, task_func) != HAL_OK) {
+        return HAL_TASK_ID_INVALID;
+    }
+
 #if defined(HAL_USE_NEWLIB_REENT) && HAL_USE_NEWLIB_REENT
     _REENT_INIT_PTR(&task_table[i].reent);
 #endif
-
-    hal_context_init_stack_slot((hal_task_id_t)i, stack, stack_size, task_func);
 
     task_table[i].stack_base = stack;
 #if defined(HOST_TEST) || defined(__SDCC) || defined(SDCC) || defined(__KEIL__) || defined(__C51__) || defined(__IAR__)
@@ -243,7 +245,11 @@ hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_si
         EXIT_CRITICAL();
         return HAL_TASK_ID_INVALID;
     }
-    task_init_slot(i, task_func, priority, stack, stack_size, 0);
+    if (task_init_slot(i, task_func, priority, stack, stack_size, 0) == HAL_TASK_ID_INVALID) {
+        mem_free(stack);
+        EXIT_CRITICAL();
+        return HAL_TASK_ID_INVALID;
+    }
     EXIT_CRITICAL();
     return i;
 }
@@ -277,9 +283,15 @@ hal_task_id_t task_create_static(task_func_t task_func, hal_priority_t priority,
         task_table[i].stack_base = (hal_u8 HAL_XDATA *)HAL_NULL;
         task_table[i].is_static_stack = 0;
     }
-    task_init_slot(i, task_func, priority, stack_buf, stack_size, 1);
+    if (task_init_slot(i, task_func, priority, stack_buf, stack_size, 1) == HAL_TASK_ID_INVALID) {
+        EXIT_CRITICAL();
+        return HAL_TASK_ID_INVALID;
+    }
 #else
-    task_init_slot(i, task_func, priority, stack_buf, stack_size);
+    if (task_init_slot(i, task_func, priority, stack_buf, stack_size) == HAL_TASK_ID_INVALID) {
+        EXIT_CRITICAL();
+        return HAL_TASK_ID_INVALID;
+    }
 #endif
     EXIT_CRITICAL();
     return i;
@@ -325,12 +337,16 @@ hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_si
     mem_init_stack_canary(stack, stack_size);
 #endif
 
+    /* 初始化栈帧（显式传入目标槽位，消除底层隐式扫描耦合） */
+    if (hal_context_init_stack_slot((hal_task_id_t)i, stack, stack_size, task_func) != HAL_OK) {
+        mem_free(stack);
+        EXIT_CRITICAL();
+        return HAL_TASK_ID_INVALID;
+    }
+
 #if defined(HAL_USE_NEWLIB_REENT) && HAL_USE_NEWLIB_REENT
     _REENT_INIT_PTR(&task_table[i].reent);
 #endif
-
-    /* 初始化栈帧（显式传入目标槽位，消除底层隐式扫描耦合） */
-    hal_context_init_stack_slot((hal_task_id_t)i, stack, stack_size, task_func);
 
     /* 保存原始分配指针用于后续释放 */
     task_table[i].stack_base = stack;
