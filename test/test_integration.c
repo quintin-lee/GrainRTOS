@@ -511,6 +511,9 @@ void test_timer_with_task_delay(void) {
     
     /* Simulate task delay and timer processing */
     sim_ticks(10);
+#if HAL_USE_TIMER_DAEMON
+    while (sw_timer_dispatch_pending()) {}
+#endif
     
     /* Timer with interval 3 should fire ~3 times in 10 ticks */
     TEST_ASSERT(g_sw_timer_fired >= 2, "Timer fired multiple times");

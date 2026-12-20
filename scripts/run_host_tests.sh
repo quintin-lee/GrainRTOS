@@ -14,8 +14,13 @@ SRC_DIR="$PROJECT_DIR/src/rtos"
 
 echo "Building host-based tests..."
 
-BUILD_DIR="$TEST_DIR/build"
-mkdir -p "$BUILD_DIR"
+if [ -n "${HOST_BUILD_DIR:-}" ]; then
+    BUILD_DIR="$HOST_BUILD_DIR"
+    mkdir -p "$BUILD_DIR"
+else
+    BUILD_DIR="$(mktemp -d "${TMPDIR:-/tmp}/grain_host.XXXXXX")"
+    trap 'rm -rf "$BUILD_DIR"' EXIT
+fi
 
 # Common include paths
 INCLUDES="-I$PROJECT_DIR/include -I$PROJECT_DIR/include/rtos -I$PROJECT_DIR/include/hal -I$PROJECT_DIR/test"
