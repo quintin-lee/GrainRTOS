@@ -67,7 +67,8 @@ void sw_timer_init(void) {
 hal_u8 sw_timer_create(hal_tick_t interval, hal_u8 mode, timer_callback_t callback) {
     hal_u8 i;
 
-    if (callback == (timer_callback_t)HAL_NULL || interval == 0) {
+    if (callback == (timer_callback_t)HAL_NULL || interval == 0 ||
+        (mode != TIMER_MODE_ONE_SHOT && mode != TIMER_MODE_PERIODIC)) {
         return HAL_TASK_ID_INVALID;
     }
 
@@ -121,7 +122,9 @@ void sw_timer_stop(hal_u8 timer_id) {
     if (timer_id >= SOFTWARE_TIMER_MAX) return;
 
     hal_enter_critical();
-    timer_pool[timer_id].state = TIMER_STATE_EXPIRED;
+    if (timer_pool[timer_id].state == TIMER_STATE_RUNNING) {
+        timer_pool[timer_id].state = TIMER_STATE_EXPIRED;
+    }
     hal_exit_critical();
 }
 

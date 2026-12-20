@@ -137,6 +137,118 @@ void kernel_init(void) {
  * @note 该函数在临界区内执行，保证原子性
  * @warning 栈大小应至少能容纳上下文帧（SDCC 8051 为 16 字节）
  */
+#if HAL_USE_STATIC_TASK
+static hal_task_id_t task_init_slot(hal_u8 i, task_func_t task_func, hal_priority_t priority,
+                                    hal_u8 HAL_XDATA * stack, hal_size_t stack_size,
+                                    hal_u8 is_static) {
+#if HAL_USE_STACK_CANARY
+    mem_init_stack_canary(stack, stack_size);
+#endif
+
+#if defined(HAL_USE_NEWLIB_REENT) && HAL_USE_NEWLIB_REENT
+    _REENT_INIT_PTR(&task_table[i].reent);
+#endif
+
+    hal_context_init_stack_slot((hal_task_id_t)i, stack, stack_size, task_func);
+
+    task_table[i].stack_base = stack;
+#if defined(HOST_TEST) || defined(__SDCC) || defined(SDCC) || defined(__KEIL__) || defined(__C51__) || defined(__IAR__)
+    task_table[i].stack_ptr = stack + stack_size - 16;
+#endif
+    task_table[i].stack_size = stack_size;
+    task_table[i].id = i;
+    task_table[i].state = TASK_READY;
+    task_table[i].priority = priority;
+#if HAL_USE_MUTEX
+    task_table[i].base_priority = priority;
+    task_table[i].owned_mutexes = (mutex_t HAL_XDATA *)HAL_NULL;
+    task_table[i].wait_mtx = (mutex_t HAL_XDATA *)HAL_NULL;
+#endif
+    task_table[i].delay_ticks = 0;
+    task_table[i].time_slice = HAL_TIME_SLICE;
+    task_table[i].wait_eg = (event_group_t HAL_XDATA *)HAL_NULL;
+    task_table[i].wait_eg_flags = 0;
+    task_table[i].wait_eg_mode = EVENT_WAIT_ANY;
+#if HAL_USE_WAIT_QUEUE
+    task_table[i].wait_obj = (void HAL_XDATA *)HAL_NULL;
+    task_table[i].wait_obj_type = WAIT_OBJ_NONE;
+#endif
+    task_table[i].task_func = task_func;
+    task_table[i].is_static_stack = is_static;
+
+    if (i >= num_tasks) {
+        num_tasks = i + 1;
+    }
+    return i;
+}
+
+hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_size_t stack_size) {
+    hal_u8 i;
+    hal_u8 HAL_XDATA * stack;
+
+    if (task_func == (task_func_t)HAL_NULL || stack_size < 16) {
+        return HAL_TASK_ID_INVALID;
+    }
+
+    ENTER_CRITICAL();
+    for (i = 0; i < MAX_TASKS; i++) {
+        if (task_table[i].state == TASK_DELETED || task_table[i].task_func == (task_func_t)HAL_NULL) {
+            break;
+        }
+    }
+    if (i >= MAX_TASKS) {
+        EXIT_CRITICAL();
+        return HAL_TASK_ID_INVALID;
+    }
+    if (task_table[i].stack_base != (hal_u8 HAL_XDATA *)HAL_NULL) {
+        if (!task_table[i].is_static_stack) {
+            mem_free(task_table[i].stack_base);
+        }
+        task_table[i].stack_base = (hal_u8 HAL_XDATA *)HAL_NULL;
+        task_table[i].is_static_stack = 0;
+    }
+    stack = (hal_u8 HAL_XDATA *)mem_alloc(stack_size);
+    if (stack == (hal_u8 HAL_XDATA *)HAL_NULL) {
+        EXIT_CRITICAL();
+        return HAL_TASK_ID_INVALID;
+    }
+    task_init_slot(i, task_func, priority, stack, stack_size, 0);
+    EXIT_CRITICAL();
+    return i;
+}
+
+hal_task_id_t task_create_static(task_func_t task_func, hal_priority_t priority,
+                                 hal_u8 HAL_XDATA * stack_buf, hal_size_t stack_size) {
+    hal_u8 i;
+
+    if (task_func == (task_func_t)HAL_NULL ||
+        stack_buf == (hal_u8 HAL_XDATA *)HAL_NULL ||
+        stack_size < 16) {
+        return HAL_TASK_ID_INVALID;
+    }
+
+    ENTER_CRITICAL();
+    for (i = 0; i < MAX_TASKS; i++) {
+        if (task_table[i].state == TASK_DELETED || task_table[i].task_func == (task_func_t)HAL_NULL) {
+            break;
+        }
+    }
+    if (i >= MAX_TASKS) {
+        EXIT_CRITICAL();
+        return HAL_TASK_ID_INVALID;
+    }
+    if (task_table[i].stack_base != (hal_u8 HAL_XDATA *)HAL_NULL) {
+        if (!task_table[i].is_static_stack) {
+            mem_free(task_table[i].stack_base);
+        }
+        task_table[i].stack_base = (hal_u8 HAL_XDATA *)HAL_NULL;
+        task_table[i].is_static_stack = 0;
+    }
+    task_init_slot(i, task_func, priority, stack_buf, stack_size, 1);
+    EXIT_CRITICAL();
+    return i;
+}
+#else
 hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_size_t stack_size) {
     hal_u8 i;
     hal_u8 HAL_XDATA * stack;
@@ -159,16 +271,9 @@ hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_si
         return HAL_TASK_ID_INVALID;  /* 任务表已满 */
     }
 
-    /* 若复用延迟释放栈的已删除槽位，先回收旧栈（仅限动态栈） */
+    /* 若复用延迟释放栈的已删除槽位，先回收旧栈 */
     if (task_table[i].stack_base != (hal_u8 HAL_XDATA *)HAL_NULL) {
-#if HAL_USE_STATIC_TASK
-        if (!task_table[i].is_static_stack) {
-            mem_free(task_table[i].stack_base);
-        }
-        task_table[i].is_static_stack = 0;
-#else
         mem_free(task_table[i].stack_base);
-#endif
         task_table[i].stack_base = (hal_u8 HAL_XDATA *)HAL_NULL;
     }
 
@@ -193,7 +298,7 @@ hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_si
     /* 保存原始分配指针用于后续释放 */
     task_table[i].stack_base = stack;
 
-    /* 栈指针默认值（STM32 已在 hal_context_init_stack 中写入对齐后的 PSP） */
+    /* 栈指针默认值（STM32 已在 hal_context_init_stack_slot 中写入对齐后的 PSP） */
 #if defined(HOST_TEST) || defined(__SDCC) || defined(SDCC) || defined(__KEIL__) || defined(__C51__) || defined(__IAR__)
     task_table[i].stack_ptr = stack + stack_size - 16;
 #endif
@@ -216,85 +321,11 @@ hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_si
     task_table[i].wait_obj_type = WAIT_OBJ_NONE;
 #endif
     task_table[i].task_func = task_func;
-#if HAL_USE_STATIC_TASK
-    task_table[i].is_static_stack = 0;
-#endif
 
     if (i >= num_tasks) {
         num_tasks = i + 1;
     }
 
-    EXIT_CRITICAL();
-    return i;
-}
-
-#if HAL_USE_STATIC_TASK
-hal_task_id_t task_create_static(task_func_t task_func, hal_priority_t priority,
-                                 hal_u8 HAL_XDATA * stack_buf, hal_size_t stack_size) {
-    hal_u8 i;
-
-    if (task_func == (task_func_t)HAL_NULL ||
-        stack_buf == (hal_u8 HAL_XDATA *)HAL_NULL ||
-        stack_size < 16) {
-        return HAL_TASK_ID_INVALID;
-    }
-
-    ENTER_CRITICAL();
-    for (i = 0; i < MAX_TASKS; i++) {
-        if (task_table[i].state == TASK_DELETED || task_table[i].task_func == (task_func_t)HAL_NULL) {
-            break;
-        }
-    }
-    if (i >= MAX_TASKS) {
-        EXIT_CRITICAL();
-        return HAL_TASK_ID_INVALID;
-    }
-
-    if (task_table[i].stack_base != (hal_u8 HAL_XDATA *)HAL_NULL) {
-        if (!task_table[i].is_static_stack) {
-            mem_free(task_table[i].stack_base);
-        }
-        task_table[i].stack_base = (hal_u8 HAL_XDATA *)HAL_NULL;
-    }
-
-#if HAL_USE_STACK_CANARY
-    mem_init_stack_canary(stack_buf, stack_size);
-#endif
-
-#if defined(HAL_USE_NEWLIB_REENT) && HAL_USE_NEWLIB_REENT
-    _REENT_INIT_PTR(&task_table[i].reent);
-#endif
-
-    hal_context_init_stack_slot((hal_task_id_t)i, stack_buf, stack_size, task_func);
-
-    task_table[i].stack_base = stack_buf;
-#if defined(HOST_TEST) || defined(__SDCC) || defined(SDCC) || defined(__KEIL__) || defined(__C51__) || defined(__IAR__)
-    task_table[i].stack_ptr = stack_buf + stack_size - 16;
-#endif
-    task_table[i].stack_size = stack_size;
-    task_table[i].id = i;
-    task_table[i].state = TASK_READY;
-    task_table[i].priority = priority;
-#if HAL_USE_MUTEX
-    task_table[i].base_priority = priority;
-    task_table[i].owned_mutexes = (mutex_t HAL_XDATA *)HAL_NULL;
-    task_table[i].wait_mtx = (mutex_t HAL_XDATA *)HAL_NULL;
-#endif
-    task_table[i].delay_ticks = 0;
-    task_table[i].time_slice = HAL_TIME_SLICE;
-    task_table[i].wait_eg = (event_group_t HAL_XDATA *)HAL_NULL;
-    task_table[i].wait_eg_flags = 0;
-    task_table[i].wait_eg_mode = EVENT_WAIT_ANY;
-#if HAL_USE_WAIT_QUEUE
-    task_table[i].wait_obj = (void HAL_XDATA *)HAL_NULL;
-    task_table[i].wait_obj_type = WAIT_OBJ_NONE;
-#endif
-    task_table[i].task_func = task_func;
-    task_table[i].is_static_stack = 1;
-
-    if (i >= num_tasks) {
-        num_tasks = i + 1;
-    }
     EXIT_CRITICAL();
     return i;
 }
@@ -601,8 +632,6 @@ void scheduler(void) {
  */
 #ifndef HOST_TEST
 void start_rtos(void) {
-    hal_u8 i;
-
     if (num_tasks == 0) return;
 
     /* 初始化系统 tick 定时器（使能抢占式中断） */
@@ -619,15 +648,8 @@ void start_rtos(void) {
 
     rtos_running = 1;
 
-    /* 设置第一个就绪任务为运行态 */
-    for (i = 0; i < num_tasks; i++) {
-        if (task_table[i].state == TASK_READY) {
-            current_task = i;
-            task_table[i].state = TASK_RUNNING;
-            task_table[i].time_slice = HAL_TIME_SLICE;
-            break;
-        }
-    }
+    /* 复用 scheduler() 选择优先级最高的就绪任务作为首个运行任务 */
+    scheduler();
 
 #if defined(__SDCC) || defined(SDCC)
     /* 8051: 将首任务栈帧载入 IDATA，弹出寄存器并跳转 */

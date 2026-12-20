@@ -2339,9 +2339,9 @@ void test_sw_timer_stop_unused(void) {
 
     sw_timer_init();
 
-    // Stop an unused timer (sets to EXPIRED per implementation)
+    // Stopping an unused timer must leave the slot UNUSED (reusable)
     sw_timer_stop(0);
-    TEST_ASSERT(sw_timer_get_state(0) == TIMER_STATE_EXPIRED, "Stop on unused sets EXPIRED");
+    TEST_ASSERT(sw_timer_get_state(0) == TIMER_STATE_UNUSED, "Stop on unused preserves UNUSED");
 
     void dummy_cb(void) {}
     hal_u8 id = sw_timer_create(10, TIMER_MODE_ONE_SHOT, dummy_cb);

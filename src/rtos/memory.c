@@ -30,11 +30,12 @@
 
 #if defined(STM32F103xB) || defined(STM32F407xx) || defined(__ARMCC_VERSION) || defined(HOST_TEST)
 #include <stdint.h>
-#define HAL_MEM_ALIGN (sizeof(hal_ptr_t))
+#define HAL_MEM_ALIGN ((hal_size_t)(sizeof(hal_ptr_t) > 8U ? sizeof(hal_ptr_t) : 8U))
 #define MEM_ALIGN_UP(n) (((n) + (HAL_MEM_ALIGN - 1U)) & ~(HAL_MEM_ALIGN - 1U))
 #else
 #define MEM_ALIGN_UP(n) (n)
 #endif
+#define MEM_HEADER_SIZE MEM_ALIGN_UP(sizeof(mem_block_t))
 
 /** @brief 内存池起始地址 */
 static hal_u8 HAL_XDATA * pool_start = (hal_u8 HAL_XDATA *)HAL_NULL;
@@ -78,7 +79,7 @@ void mem_init(hal_u8 HAL_XDATA * mem_pool, hal_size_t size) {
         }
     }
 #endif
-    if (mem_pool == (hal_u8 HAL_XDATA *)HAL_NULL || size <= sizeof(mem_block_t)) {
+    if (mem_pool == (hal_u8 HAL_XDATA *)HAL_NULL || size <= MEM_HEADER_SIZE) {
         pool_start = (hal_u8 HAL_XDATA *)HAL_NULL;
         pool_size = 0;
         first_block = (mem_block_t HAL_XDATA *)HAL_NULL;
@@ -91,7 +92,7 @@ void mem_init(hal_u8 HAL_XDATA * mem_pool, hal_size_t size) {
 
     /* 创建初始空闲块，覆盖整个内存池 */
     first_block = (mem_block_t HAL_XDATA *)mem_pool;
-    first_block->size = size - sizeof(mem_block_t);
+    first_block->size = size - MEM_HEADER_SIZE;
     first_block->is_free = 1;
     first_block->next = (mem_block_t HAL_XDATA *)HAL_NULL;
     hal_exit_critical();
@@ -131,10 +132,10 @@ hal_ptr_t mem_alloc(hal_size_t size) {
         if (block->is_free && block->size >= aligned_size) {
             /* 找到合适的块 */
             /* 如果剩余空间足够创建一个新块，则分割（避免加法溢出） */
-            if (block->size > sizeof(mem_block_t) &&
-                block->size - sizeof(mem_block_t) > aligned_size) {
-                new_block = (mem_block_t HAL_XDATA *)((hal_u8 HAL_XDATA *)block + sizeof(mem_block_t) + aligned_size);
-                new_block->size = block->size - aligned_size - sizeof(mem_block_t);
+            if (block->size > MEM_HEADER_SIZE &&
+                block->size - MEM_HEADER_SIZE > aligned_size) {
+                new_block = (mem_block_t HAL_XDATA *)((hal_u8 HAL_XDATA *)block + MEM_HEADER_SIZE + aligned_size);
+                new_block->size = block->size - aligned_size - MEM_HEADER_SIZE;
                 new_block->is_free = 1;
                 new_block->next = block->next;
                 block->size = aligned_size;
@@ -143,7 +144,7 @@ hal_ptr_t mem_alloc(hal_size_t size) {
             block->is_free = 0;
             hal_exit_critical();
             /* 返回数据区指针（跳过头部） */
-            return (hal_ptr_t)((hal_u8 HAL_XDATA *)block + sizeof(mem_block_t));
+            return (hal_ptr_t)((hal_u8 HAL_XDATA *)block + MEM_HEADER_SIZE);
         }
         block = block->next;
     }
@@ -178,12 +179,12 @@ void mem_free(hal_ptr_t ptr) {
     if (ptr == HAL_NULL || pool_start == (hal_u8 HAL_XDATA *)HAL_NULL) return;
 
     byte_ptr = (hal_u8 HAL_XDATA *)ptr;
-    if (byte_ptr < pool_start + sizeof(mem_block_t) ||
+    if (byte_ptr < pool_start + MEM_HEADER_SIZE ||
         byte_ptr >= pool_start + pool_size) {
         return;  /* 越界指针 */
     }
 
-    block = (mem_block_t HAL_XDATA *)(byte_ptr - sizeof(mem_block_t));
+    block = (mem_block_t HAL_XDATA *)(byte_ptr - MEM_HEADER_SIZE);
 
     hal_enter_critical();
     /* 校验块确实在链表中，并防止重复释放 */
@@ -201,13 +202,13 @@ void mem_free(hal_ptr_t ptr) {
 
     /* 如果后一个块也是空闲的，合并 */
     if (block->next != (mem_block_t HAL_XDATA *)HAL_NULL && block->next->is_free) {
-        block->size += sizeof(mem_block_t) + block->next->size;
+        block->size += MEM_HEADER_SIZE + block->next->size;
         block->next = block->next->next;
     }
 
     /* 如果前一个块也是空闲的，合并 */
     if (prev != (mem_block_t HAL_XDATA *)HAL_NULL && prev->is_free) {
-        prev->size += sizeof(mem_block_t) + block->size;
+        prev->size += MEM_HEADER_SIZE + block->size;
         prev->next = block->next;
     }
     hal_exit_critical();
@@ -255,31 +256,32 @@ hal_size_t mem_available(void) {
  */
 void mem_init_stack_canary(hal_u8 HAL_XDATA * stack, hal_size_t stack_size) {
     hal_size_t i;
+    if (stack == (hal_u8 HAL_XDATA *)HAL_NULL) {
+        return;
+    }
     for (i = 0; i < stack_size; i++) {
         stack[i] = STACK_CANARY_VALUE;
     }
 }
 
 /**
- * @brief 检查栈金丝雀
- * 
- * 从栈底开始扫描，第一个被修改的字节表示栈使用到的位置。
- * 如果栈底值被修改，说明发生了栈溢出。
- * 
+ * @brief 检查栈金丝雀（仅检测栈增长末端字节，避免对已运行任务误报）
+ *
  * @param stack      栈内存基地址
  * @param stack_size 栈大小（字节）
  * @return 1=金丝雀完整（栈未溢出）, 0=金丝雀被破坏（栈溢出）
- * 
- * @note 建议在空闲任务或调试时定期调用
  */
 hal_u8 mem_check_stack_canary(hal_u8 HAL_XDATA * stack, hal_size_t stack_size) {
-    hal_size_t i;
-    for (i = 0; i < stack_size; i++) {
-        if (stack[i] != STACK_CANARY_VALUE) {
-            return 0;  /* 检测到栈溢出 */
-        }
+    if (stack == (hal_u8 HAL_XDATA *)HAL_NULL || stack_size == 0) {
+        return 0;
     }
-    return 1;  /* 栈正常 */
+#if defined(__SDCC) || defined(SDCC) || defined(__KEIL__) || defined(__C51__) || defined(__IAR__)
+    /* 8051 XDATA stack snapshot grows upward toward stack[stack_size - 1] */
+    return (stack[stack_size - 1] == STACK_CANARY_VALUE) ? 1 : 0;
+#else
+    /* Cortex-M / Host stack grows downward toward stack[0] */
+    return (stack[0] == STACK_CANARY_VALUE) ? 1 : 0;
+#endif
 }
 
 hal_size_t mem_get_stack_high_water(hal_u8 HAL_XDATA * stack, hal_size_t stack_size) {
