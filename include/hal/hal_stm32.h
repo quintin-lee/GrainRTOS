@@ -124,7 +124,7 @@ static inline void hal_enter_critical_stm32(void) {
         "msr basepri_max, %1\n\t"
         "dsb\n\t"
         "isb"
-        : "=r"(basepri)
+        : "=&r"(basepri)
         : "r"(HAL_MAX_SYSCALL_INTERRUPT_PRIORITY)
         : "memory"
     );
