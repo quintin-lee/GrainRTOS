@@ -162,8 +162,10 @@ hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_si
     /* 保存原始分配指针用于后续释放 */
     task_table[i].stack_base = stack;
 
-    /* 设置栈指针到初始化位置（13 字节上下文帧） */
+    /* 栈指针默认值（STM32 已在 hal_context_init_stack 中写入对齐后的 PSP） */
+#if defined(HOST_TEST) || defined(__SDCC) || defined(SDCC) || defined(__KEIL__) || defined(__C51__) || defined(__IAR__)
     task_table[i].stack_ptr = stack + stack_size - 1 - 12;
+#endif
     task_table[i].stack_size = stack_size;
     task_table[i].id = i;
     task_table[i].state = TASK_READY;
@@ -327,8 +329,12 @@ void task_delay(hal_tick_t ticks) {
  * @note 调用后会立即切换到其他任务，当前任务保持就绪态（除非被挂起/删除）
  */
 void task_yield(void) {
+#if defined(__SDCC) || defined(SDCC)
+    hal_context_switch();   /* SDCC: 保存/切换/恢复一体化 */
+#else
     hal_context_save();     /* 保存当前任务上下文 */
     hal_context_switch();   /* 切换到下一个任务 */
+#endif
 }
 
 /**
@@ -418,8 +424,9 @@ void scheduler(void) {
         }
     }
 
-    /* 切换到新任务 */
-    if (next_task != HAL_TASK_ID_INVALID && next_task != current_task) {
+    /* 切换到新任务（若当前任务已非运行态，即使选回自身也需置为 RUNNING） */
+    if (next_task != HAL_TASK_ID_INVALID &&
+        (next_task != current_task || !current_runnable)) {
         if (task_table[current_task].state == TASK_RUNNING) {
             task_table[current_task].state = TASK_READY;
         }
@@ -453,13 +460,14 @@ void start_rtos(void) {
 
     /* 初始化系统 tick 定时器（使能抢占式中断） */
 #if defined(__SDCC) || defined(SDCC)
-    /* 8051: 使用 Timer0 */
+    /* 8051: 使用 Timer0 与 XDATA 备份栈 */
+    extern void hal_sdcc_capture_stack_base(void);
+    extern void hal_start_first_task(void);
+    hal_sdcc_capture_stack_base();
     timer0_init();
-    EA = 1;  /* 使能全局中断 (8051) */
 #else
-    /* STM32: 使用 SysTick */
+    /* STM32: 使用 SysTick 与 PendSV */
     hal_timer_init();
-    __asm volatile("cpsie i");  /* 使能全局中断 (Cortex-M) */
 #endif
 
     rtos_running = 1;
@@ -475,20 +483,22 @@ void start_rtos(void) {
     }
 
 #if defined(__SDCC) || defined(SDCC)
-    /* 8051: 加载第一个任务的栈并跳转 */
-    SP = (hal_u8)(task_table[current_task].stack_ptr);
-    hal_context_restore();
+    /* 8051: 将首任务栈帧载入 IDATA，弹出寄存器并跳转 */
+    hal_start_first_task();
 #else
-    /* STM32: 设置 PSP 为第一个任务的栈并启动 */
+    /* STM32: 置 PSP=0 触发 PendSV 从首个任务开始执行 */
     __asm volatile(
-        "msr psp, %0\n"
+        "movs r0, #0\n"
+        "msr psp, r0\n"
         "movs r0, #2\n"
         "msr control, r0\n"
         "isb\n"
         :
-        : "r" (task_table[current_task].stack_ptr)
+        :
         : "r0"
     );
+    hal_context_switch();
+    __asm volatile("cpsie i" : : : "memory");
 #endif
 
     /* 正常情况不会到达这里 */

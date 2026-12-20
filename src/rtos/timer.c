@@ -65,37 +65,90 @@ void timer_process_ticks(void) {
 }
 
 #if defined(__SDCC) || defined(SDCC)
-/**
- * @brief 8051 Timer0 中断服务例程
- * 
- * 系统 tick 中断，产生固定频率的心跳驱动 RTOS 调度。
- * 中断频率由 HAL_TICKS_PER_SECOND 配置决定。
- * 
- * @par 中断处理:
- * 1. 重装 Timer0 初值（TH0/TL0）
- * 2. 递增 system_ticks
- * 3. 设置 tick_flag
- * 4. 调用 timer_process_ticks() 处理延时
- * 5. 如果 RTOS 运行且有多任务，执行上下文切换
- * 
- * @note 使用 HAL_INTERRUPT 和 HAL_ISR_TIMER0 修饰符
- */
-void timer0_isr(void) HAL_INTERRUPT HAL_ISR_TIMER0 {
-    /* 重装 Timer0 初值 */
+extern volatile hal_u8 HAL_DATA hal_idata_stack_base;
+extern volatile hal_u8 HAL_DATA hal_swap_sp;
+extern volatile hal_u8 HAL_DATA hal_next_len;
+extern volatile hal_u16 HAL_DATA hal_next_xptr;
+extern volatile hal_u8 HAL_DATA hal_in_idle_wait;
+extern void hal_sdcc_save_and_schedule(void);
+
+/* 8051 tick processing helper (called from naked timer0_isr) */
+void timer0_tick_handler(void) {
     TH0 = HAL_TIMER0_HIGH();
     TL0 = HAL_TIMER0_LOW();
 
     system_ticks++;
     tick_flag = 1;
 
-    /* 处理任务延时（可能唤醒等待任务） */
     timer_process_ticks();
+}
 
-    /* 抢占式上下文切换 */
-    if (rtos_running && num_tasks > 1) {
-        hal_context_save();
-        hal_context_switch();
-    }
+/**
+ * @brief 8051 Timer0 中断服务例程（naked，避免编译器破坏栈帧）
+ */
+void timer0_isr(void) HAL_INTERRUPT HAL_ISR_TIMER0 __naked {
+    __asm
+        push acc
+        push b
+        push psw
+        push dpl
+        push dph
+        push ar0
+        push ar1
+        push ar2
+        push ar3
+        push ar4
+        push ar5
+        push ar6
+        push ar7
+        push _bp
+        mov  psw, #0
+
+        lcall _timer0_tick_handler
+
+        mov  a, _rtos_running
+        jz   0009$
+        mov  a, _hal_in_idle_wait
+        jnz  0009$
+        mov  a, _num_tasks
+        clr  c
+        subb a, #2
+        jc   0009$
+
+        mov  _hal_swap_sp, sp
+        lcall _hal_sdcc_save_and_schedule
+
+        mov  a, _hal_next_len
+        jz   0009$
+        mov  r7, a
+        mov  r0, _hal_idata_stack_base
+        mov  dpl, _hal_next_xptr
+        mov  dph, (_hal_next_xptr + 1)
+    0001$:
+        movx a, @dptr
+        mov  @r0, a
+        inc  dptr
+        inc  r0
+        djnz r7, 0001$
+        dec  r0
+        mov  sp, r0
+    0009$:
+        pop  _bp
+        pop  ar7
+        pop  ar6
+        pop  ar5
+        pop  ar4
+        pop  ar3
+        pop  ar2
+        pop  ar1
+        pop  ar0
+        pop  dph
+        pop  dpl
+        pop  psw
+        pop  b
+        pop  acc
+        reti
+    __endasm;
 }
 
 /**

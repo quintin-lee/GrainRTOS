@@ -1,30 +1,128 @@
 #include "hal/hal.h"
 #include "rtos/kernel.h"
+#include "rtos/timer.h"
 
-// ============================================================
-// Context Switch for 8051 (SDCC)
-// ============================================================
-// Saves/restores task context during preemptive scheduling.
-// Context frame on stack (pushed by ISR):
-//   [SP+0]  ACC
-//   [SP+1]  B
-//   [SP+2]  PSW
-//   [SP+3]  DPL
-//   [SP+4]  DPH
-//   [SP+5]  R0
-//   [SP+6]  R1
-//   [SP+7]  R2
-//   [SP+8]  R3
-//   [SP+9]  R4
-//   [SP+10] R5
-//   [SP+11] R6
-//   [SP+12] R7
+/* ============================================================
+ * Context Switch for 8051 (SDCC) — XDATA-Backed Stack Swapping
+ * ============================================================
+ * On 8051, hardware SP is 8-bit and strictly indexes internal RAM (IDATA),
+ * never XDATA. Each task therefore executes on the shared IDATA stack
+ * starting at hal_idata_stack_base, and on context switch its active slice
+ * IDATA[base .. SP] is saved to / restored from its XDATA stack_base buffer.
+ *
+ * Ascending 8051 initial task frame stored in XDATA[0..14]:
+ *   [0]  PCL (task_func low byte)
+ *   [1]  PCH (task_func high byte)
+ *   [2]  ACC = 0
+ *   [3]  B   = 0
+ *   [4]  PSW = 0 (register bank 0)
+ *   [5]  DPL = 0
+ *   [6]  DPH = 0
+ *   [7..14] R0..R7 = 0
+ */
 
-#define CONTEXT_SIZE 13  // 13 bytes saved by ISR
+#define CONTEXT_FRAME_SIZE 16  /* 2-byte PC + 13 regs + BP */
 
-// Save current task context (called from ISR)
-// Pushes ACC, B, PSW, DPL, DPH, R0-R7 onto current task's stack
-void hal_context_save(void) __naked {
+extern tcb_t HAL_XDATA task_table[MAX_TASKS];
+extern hal_task_id_t current_task;
+extern hal_u8 num_tasks;
+extern hal_u8 rtos_running;
+
+/* Saved length of each task's XDATA stack snapshot (bytes) */
+static hal_u8 HAL_XDATA task_sp_len[MAX_TASKS];
+
+/* Shared scratch vars in DATA space for safe naked ASM stack swapping */
+volatile hal_u8 HAL_DATA hal_idata_stack_base = 0x21;
+volatile hal_u8 HAL_DATA hal_swap_sp = 0;
+volatile hal_u8 HAL_DATA hal_next_len = 0;
+volatile hal_u16 HAL_DATA hal_next_xptr = 0;
+volatile hal_u8 HAL_DATA hal_yield_ea = 0;
+volatile hal_u8 HAL_DATA hal_in_idle_wait = 0;
+
+/* Initialize hardware stack base once right before launching first task */
+void hal_sdcc_capture_stack_base(void) {
+    hal_idata_stack_base = (hal_u8)(SP + 1);
+}
+
+/* Save outgoing task's IDATA stack slice to XDATA, run scheduler, and
+ * publish incoming task's XDATA pointer & length for the ASM copy loop. */
+void hal_sdcc_save_and_schedule(void) {
+    hal_task_id_t prev = current_task;
+    hal_u8 i;
+    hal_u8 len;
+    hal_u8 HAL_XDATA * dst;
+    hal_u8 HAL_IDATA * src;
+
+    if (prev < num_tasks &&
+        task_table[prev].state != TASK_DELETED &&
+        task_table[prev].stack_base != (hal_u8 HAL_XDATA *)HAL_NULL &&
+        hal_swap_sp >= hal_idata_stack_base) {
+        len = (hal_u8)(hal_swap_sp - hal_idata_stack_base + 1);
+        if (len > task_table[prev].stack_size) {
+            len = (hal_u8)task_table[prev].stack_size;
+        }
+        dst = task_table[prev].stack_base;
+        src = (hal_u8 HAL_IDATA *)hal_idata_stack_base;
+        for (i = 0; i < len; i++) {
+            dst[i] = src[i];
+        }
+        task_sp_len[prev] = len;
+    }
+
+    scheduler();
+
+    /* If no task is runnable (all waiting/suspended), wait with interrupts
+     * enabled until Timer0 wakes a task instead of returning into a waiting task. */
+    if (current_task < num_tasks && task_table[current_task].state != TASK_RUNNING) {
+        hal_in_idle_wait = 1;
+        EA = 1;
+        while (task_table[current_task].state != TASK_RUNNING) {
+            scheduler();
+            if (task_table[current_task].state == TASK_RUNNING) {
+                break;
+            }
+            if (HAL_USE_IDLE_SLEEP) {
+                ENTER_IDLE();
+            }
+        }
+        EA = 0;
+        hal_in_idle_wait = 0;
+    }
+
+    if (current_task < num_tasks &&
+        task_table[current_task].stack_base != (hal_u8 HAL_XDATA *)HAL_NULL &&
+        task_sp_len[current_task] > 0) {
+        hal_next_xptr = (hal_u16)task_table[current_task].stack_base;
+        hal_next_len = task_sp_len[current_task];
+    } else {
+        hal_next_len = 0;
+    }
+}
+
+/* Publish first task's XDATA frame for start_rtos() without saving anything. */
+void hal_sdcc_prepare_first_task(void) {
+    if (current_task < num_tasks &&
+        task_table[current_task].stack_base != (hal_u8 HAL_XDATA *)HAL_NULL &&
+        task_sp_len[current_task] > 0) {
+        hal_next_xptr = (hal_u16)task_table[current_task].stack_base;
+        hal_next_len = task_sp_len[current_task];
+    } else {
+        hal_next_len = 0;
+    }
+}
+
+/* Kept for HAL API link compatibility; real save/restore happens inline inside
+ * hal_context_switch(), hal_start_first_task(), and timer0_isr(). */
+void hal_context_save(void) {
+}
+
+void hal_context_restore(void) {
+}
+
+/* Cooperative task switch (called from task_yield() outside critical section).
+ * Saves the caller's 13 registers onto IDATA, swaps IDATA<->XDATA via the
+ * scheduler, restores the next task's 13 registers, and returns to it. */
+void hal_context_switch(void) __naked {
     __asm
         push acc
         push b
@@ -39,82 +137,126 @@ void hal_context_save(void) __naked {
         push ar5
         push ar6
         push ar7
+        push _bp
+        mov  psw, #0
+
+        mov  a, ie
+        anl  a, #0x80
+        mov  _hal_yield_ea, a
+        clr  ea
+
+        mov  _hal_swap_sp, sp
+        lcall _hal_sdcc_save_and_schedule
+
+        mov  a, _hal_next_len
+        jz   0002$
+        mov  r7, a
+        mov  r0, _hal_idata_stack_base
+        mov  dpl, _hal_next_xptr
+        mov  dph, (_hal_next_xptr + 1)
+    0001$:
+        movx a, @dptr
+        mov  @r0, a
+        inc  dptr
+        inc  r0
+        djnz r7, 0001$
+        dec  r0
+        mov  sp, r0
+    0002$:
+        mov  a, _hal_yield_ea
+        jz   0003$
+        setb ea
+    0003$:
+        pop  _bp
+        pop  ar7
+        pop  ar6
+        pop  ar5
+        pop  ar4
+        pop  ar3
+        pop  ar2
+        pop  ar1
+        pop  ar0
+        pop  dph
+        pop  dpl
+        pop  psw
+        pop  b
+        pop  acc
         ret
     __endasm;
 }
 
-// Restore next task context (called from ISR)
-// Pops R7-R0, DPH, DPL, PSW, B, ACC from next task's stack
-void hal_context_restore(void) __naked {
+/* Launch the first task from start_rtos() after EA=1 and Timer0 init. */
+void hal_start_first_task(void) __naked {
     __asm
-        pop ar7
-        pop ar6
-        pop ar5
-        pop ar4
-        pop ar3
-        pop ar2
-        pop ar1
-        pop ar0
-        pop dph
-        pop dpl
-        pop psw
-        pop b
-        pop acc
+        clr  ea
+        lcall _hal_sdcc_prepare_first_task
+        mov  a, _hal_next_len
+        jz   0002$
+        mov  r7, a
+        mov  r0, _hal_idata_stack_base
+        mov  dpl, _hal_next_xptr
+        mov  dph, (_hal_next_xptr + 1)
+    0001$:
+        movx a, @dptr
+        mov  @r0, a
+        inc  dptr
+        inc  r0
+        djnz r7, 0001$
+        dec  r0
+        mov  sp, r0
+    0002$:
+        setb ea
+        pop  _bp
+        pop  ar7
+        pop  ar6
+        pop  ar5
+        pop  ar4
+        pop  ar3
+        pop  ar2
+        pop  ar1
+        pop  ar0
+        pop  dph
+        pop  dpl
+        pop  psw
+        pop  b
+        pop  acc
         ret
     __endasm;
 }
 
-// Perform context switch (called from ISR after context_save)
-// 1. Save current SP to current task's TCB
-// 2. Run scheduler to pick next task
-// 3. Load next task's SP
-// 4. Restore next task's context
-void hal_context_switch(void) {
-    // Declare external symbols from kernel.c
-    extern tcb_t task_table[];
-    extern hal_task_id_t current_task;
-    extern void scheduler(void);
-    
-    // Save current SP (points to saved context)
-    task_table[current_task].stack_ptr = (hal_u8 HAL_XDATA *)SP;
+/* Initialize ascending 8051 context frame inside the task's XDATA buffer. */
+void hal_context_init_stack(hal_u8 HAL_XDATA * stack, hal_size_t stack_size, hal_func_ptr_t task_func) {
+    hal_u16 func_addr;
+    hal_u8 i;
 
-    // Run scheduler to pick next task
-    scheduler();
+    if (stack == (hal_u8 HAL_XDATA *)HAL_NULL || stack_size < CONTEXT_FRAME_SIZE) {
+        return;
+    }
 
-    // Load next task's SP (points to its saved context)
-    SP = (hal_u8)(task_table[current_task].stack_ptr);
+    func_addr = (hal_u16)task_func;
 
-    // Restore next task's context
-    hal_context_restore();
+    /* 8051 RET/RETI pops PCH first, then PCL (ascending stack) */
+    stack[0] = (hal_u8)(func_addr & 0xFF);  /* PCL */
+    stack[1] = (hal_u8)(func_addr >> 8);    /* PCH */
+
+    /* ACC, B, PSW, DPL, DPH, R0..R7 all zeroed (bank 0) */
+    for (i = 2; i < CONTEXT_FRAME_SIZE; i++) {
+        stack[i] = 0x00;
+    }
+
+    /* Record initial frame length for the matching task slot */
+    for (i = 0; i < MAX_TASKS; i++) {
+        if (task_table[i].state == TASK_DELETED || task_table[i].task_func == (task_func_t)HAL_NULL) {
+            task_sp_len[i] = CONTEXT_FRAME_SIZE;
+            break;
+        }
+    }
 }
 
-// Initialize task stack for first execution
-// Sets up a fake context frame that will "return" to task_func
-void hal_context_init_stack(hal_u8 HAL_XDATA * stack, hal_size_t stack_size, hal_func_ptr_t task_func) {
-    hal_u8 HAL_XDATA * sp;
-    hal_u16 func_addr;
+void hal_timer_init(void) {
+    timer0_init();
+}
 
-    // Start from top of stack
-    sp = stack + stack_size - 1;
-
-    // Push fake context frame (all zeros except return address)
-    *sp-- = 0x00;  // R7
-    *sp-- = 0x00;  // R6
-    *sp-- = 0x00;  // R5
-    *sp-- = 0x00;  // R4
-    *sp-- = 0x00;  // R3
-    *sp-- = 0x00;  // R2
-    *sp-- = 0x00;  // R1
-    *sp-- = 0x00;  // R0
-    *sp-- = 0x00;  // PSW (register bank 0)
-
-    // Push return address (task_func) as if ISR is returning to it
-    // On 8051, RETI pops PC low byte first, then high byte
-    func_addr = (hal_u16)task_func;
-    *sp-- = (hal_u8)(func_addr & 0xFF);      // PCL (low byte)
-    *sp-- = (hal_u8)(func_addr >> 8);         // PCH (high byte)
-
-    // Store final SP in TCB
-    // The task's stack_ptr should point to the last pushed item
-    // We'll set it when task_create calls this
+hal_tick_count_t hal_get_tick_count(void) {
+    return get_tick_count();
 }

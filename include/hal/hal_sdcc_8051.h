@@ -154,8 +154,8 @@ extern volatile unsigned char hal_saved_irq;
  * @{
  */
 
-/** @brief Timer0 中断向量号（SDCC） */
-#define HAL_ISR_TIMER0  1
+/** @brief Timer0 中断向量号（SDCC 需括号语法） */
+#define HAL_ISR_TIMER0  (1)
 
 /** @} */
 

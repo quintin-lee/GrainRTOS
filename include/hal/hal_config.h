@@ -41,7 +41,7 @@
 
 /** @brief Memory pool size (bytes) */
 #ifndef HAL_MEM_POOL_SIZE
-#define HAL_MEM_POOL_SIZE 64
+#define HAL_MEM_POOL_SIZE 128
 #endif
 
 /** @brief Per-task stack size (bytes) */
