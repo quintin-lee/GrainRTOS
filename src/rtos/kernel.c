@@ -28,6 +28,10 @@
 #include "rtos/timer.h"
 #include "rtos/memory.h"
 
+#if defined(HAL_USE_NEWLIB_REENT) && HAL_USE_NEWLIB_REENT
+#include <string.h>
+#endif
+
 /**
  * @defgroup kernel_globals 内核全局变量
  * @{
@@ -169,8 +173,12 @@ hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_si
     mem_init_stack_canary(stack, stack_size);
 #endif
 
-    /* 初始化栈帧（设置初始上下文） */
-    hal_context_init_stack(stack, stack_size, task_func);
+#if defined(HAL_USE_NEWLIB_REENT) && HAL_USE_NEWLIB_REENT
+    _REENT_INIT_PTR(&task_table[i].reent);
+#endif
+
+    /* 初始化栈帧（显式传入目标槽位，消除底层隐式扫描耦合） */
+    hal_context_init_stack_slot((hal_task_id_t)i, stack, stack_size, task_func);
 
     /* 保存原始分配指针用于后续释放 */
     task_table[i].stack_base = stack;

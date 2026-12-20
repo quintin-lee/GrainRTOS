@@ -28,8 +28,20 @@
  *   sp[7..0] R11..R4  = 0
  */
 
+#if defined(HAL_USE_NEWLIB_REENT) && HAL_USE_NEWLIB_REENT
+#include <reent.h>
+#endif
+
 #define STM32_INIT_FRAME_WORDS 17
 #define STM32_IDLE_STACK_SIZE  128
+
+/* Weak stack-overflow hook: override in application code for logging/reset */
+__attribute__((weak)) void hal_stack_overflow_hook(hal_task_id_t task_id) {
+    (void)task_id;
+    __asm volatile("cpsid i" : : : "memory");
+    while (1) {
+    }
+}
 
 /* Dedicated static idle task stack (does not consume MAX_TASKS or memory_pool) */
 static hal_u8 __attribute__((aligned(8))) stm32_idle_stack[STM32_IDLE_STACK_SIZE];
@@ -97,6 +109,9 @@ void hal_stm32_start_first_task(void) {
     __asm volatile(
         "movs r0, #0\n"
         "msr psp, r0\n"
+#if HAL_USE_BASEPRI && defined(__NVIC_PRIO_BITS)
+        "msr basepri, r0\n"
+#endif
         "dsb\n"
         "isb\n"
         :
@@ -118,8 +133,15 @@ void hal_stm32_start_first_task(void) {
 hal_u8 * hal_stm32_switch_context(hal_u8 * saved_psp) {
     if (saved_psp != (hal_u8 *)HAL_NULL) {
         if (stm32_in_idle) {
+            if (saved_psp < stm32_idle_stack) {
+                hal_stack_overflow_hook(HAL_TASK_ID_INVALID);
+            }
             stm32_idle_psp = saved_psp;
         } else if (current_task >= 0 && current_task < num_tasks) {
+            if (task_table[current_task].stack_base != (hal_u8 *)HAL_NULL &&
+                saved_psp < task_table[current_task].stack_base) {
+                hal_stack_overflow_hook(current_task);
+            }
             task_table[current_task].stack_ptr = saved_psp;
         }
     }
@@ -129,6 +151,9 @@ hal_u8 * hal_stm32_switch_context(hal_u8 * saved_psp) {
     if (current_task >= 0 && current_task < num_tasks &&
         task_table[current_task].state == TASK_RUNNING) {
         stm32_in_idle = 0;
+#if defined(HAL_USE_NEWLIB_REENT) && HAL_USE_NEWLIB_REENT
+        _impure_ptr = &task_table[current_task].reent;
+#endif
         return task_table[current_task].stack_ptr;
     }
 
@@ -140,19 +165,22 @@ hal_u8 * hal_stm32_switch_context(hal_u8 * saved_psp) {
     return saved_psp;
 }
 
-/* Initialize 8-byte-aligned Cortex-M stack frame for first execution. */
-void hal_context_init_stack(hal_u8 HAL_XDATA * stack, hal_size_t stack_size, hal_func_ptr_t task_func) {
+/* Initialize 8-byte-aligned Cortex-M stack frame for an explicit TCB slot. */
+void hal_context_init_stack_slot(hal_task_id_t slot, hal_u8 HAL_XDATA * stack, hal_size_t stack_size, hal_func_ptr_t task_func) {
     hal_u8 * sp = hal_stm32_build_frame((hal_u8 *)stack, stack_size, task_func);
-    hal_u8 i;
 
-    if (sp == (hal_u8 *)HAL_NULL) {
+    if (sp == (hal_u8 *)HAL_NULL || slot < 0 || slot >= MAX_TASKS) {
         return;
     }
+    task_table[slot].stack_ptr = sp;
+}
 
-    /* Store final aligned PSP directly into the free TCB slot being created */
+/* Compatibility wrapper for callers that do not pass an explicit slot. */
+void hal_context_init_stack(hal_u8 HAL_XDATA * stack, hal_size_t stack_size, hal_func_ptr_t task_func) {
+    hal_u8 i;
     for (i = 0; i < MAX_TASKS; i++) {
         if (task_table[i].state == TASK_DELETED || task_table[i].task_func == (task_func_t)HAL_NULL) {
-            task_table[i].stack_ptr = sp;
+            hal_context_init_stack_slot((hal_task_id_t)i, stack, stack_size, task_func);
             break;
         }
     }
@@ -222,7 +250,8 @@ void hal_timer_init(void) {
     if (reload > 0x00FFFFFFUL) {
         reload = 0x00FFFFFFUL;
     }
-    NVIC_SetPriority(PendSV_IRQn, 0xFF);  /* Lowest priority for context switch */
+    NVIC_SetPriority(PendSV_IRQn, 0xFF);                  /* Lowest priority for context switch */
+    NVIC_SetPriority(SysTick_IRQn, HAL_SYSTICK_PRIORITY); /* Just above PendSV, below fast IRQs */
     SysTick->LOAD = reload;
     SysTick->VAL = 0;
     SysTick->CTRL = SysTick_CTRL_CLKSOURCE_Msk |

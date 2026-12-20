@@ -132,6 +132,11 @@ void hal_context_switch(void) {
  * [bottom]
  * @endcode
  */
+void hal_context_init_stack_slot(hal_task_id_t slot, hal_u8 HAL_XDATA * stack, hal_size_t stack_size, hal_func_ptr_t task_func) {
+    (void)slot;
+    hal_context_init_stack(stack, stack_size, task_func);
+}
+
 void hal_context_init_stack(hal_u8 HAL_XDATA * stack, hal_size_t stack_size, hal_func_ptr_t task_func) {
     hal_u8 HAL_XDATA * sp;
     hal_u16 func_addr;

@@ -35,11 +35,11 @@ void hal_context_switch(void) {
     scheduler();
 }
 
-void hal_context_init_stack(hal_u8 HAL_XDATA * stack, hal_size_t stack_size, hal_func_ptr_t task_func) {
+void hal_context_init_stack_slot(hal_task_id_t slot, hal_u8 HAL_XDATA * stack, hal_size_t stack_size, hal_func_ptr_t task_func) {
     hal_u16 func_addr;
     hal_u8 i;
 
-    if (stack == (hal_u8 HAL_XDATA *)HAL_NULL || stack_size < CONTEXT_FRAME_SIZE) {
+    if (stack == (hal_u8 HAL_XDATA *)HAL_NULL || stack_size < CONTEXT_FRAME_SIZE || slot >= MAX_TASKS) {
         return;
     }
 
@@ -49,10 +49,14 @@ void hal_context_init_stack(hal_u8 HAL_XDATA * stack, hal_size_t stack_size, hal
     for (i = 2; i < CONTEXT_FRAME_SIZE; i++) {
         stack[i] = 0x00;
     }
+    task_sp_len[slot] = CONTEXT_FRAME_SIZE;
+}
 
+void hal_context_init_stack(hal_u8 HAL_XDATA * stack, hal_size_t stack_size, hal_func_ptr_t task_func) {
+    hal_u8 i;
     for (i = 0; i < MAX_TASKS; i++) {
         if (task_table[i].state == TASK_DELETED || task_table[i].task_func == (task_func_t)HAL_NULL) {
-            task_sp_len[i] = CONTEXT_FRAME_SIZE;
+            hal_context_init_stack_slot((hal_task_id_t)i, stack, stack_size, task_func);
             break;
         }
     }

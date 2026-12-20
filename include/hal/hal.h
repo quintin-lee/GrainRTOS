@@ -134,6 +134,11 @@ void hal_context_switch(void);
  */
 void hal_context_init_stack(hal_u8 HAL_XDATA * stack, hal_size_t stack_size, hal_func_ptr_t task_func);
 
+/**
+ * @brief 按指定 TCB 槽位初始化任务栈（避免底层隐式扫描 task_table）
+ */
+void hal_context_init_stack_slot(hal_task_id_t slot, hal_u8 HAL_XDATA * stack, hal_size_t stack_size, hal_func_ptr_t task_func);
+
 /** @} */
 
 #endif /* HAL_H */

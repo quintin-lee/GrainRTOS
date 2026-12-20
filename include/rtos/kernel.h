@@ -18,6 +18,10 @@
 
 #include "hal/hal.h"
 
+#if defined(HAL_USE_NEWLIB_REENT) && HAL_USE_NEWLIB_REENT
+#include <reent.h>
+#endif
+
 /**
  * @defgroup task_states 任务状态
  * @brief 定义任务在其生命周期中可能处于的状态
@@ -141,6 +145,9 @@ typedef struct {
     hal_u8 HAL_XDATA * stack_base;   ///< 栈内存基地址（用于释放内存）
     hal_size_t stack_size;           ///< 栈内存大小（字节）
     task_func_t task_func;           ///< 任务入口函数指针
+#if defined(HAL_USE_NEWLIB_REENT) && HAL_USE_NEWLIB_REENT
+    struct _reent reent;             ///< 任务专属 newlib 重入状态（_impure_ptr）
+#endif
 } tcb_t;
 
 /**

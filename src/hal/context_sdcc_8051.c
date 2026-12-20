@@ -19,6 +19,8 @@
  *   [5]  DPL = 0
  *   [6]  DPH = 0
  *   [7..14] R0..R7 = 0
+ *
+ * NOTE: Tasks and interrupts MUST use register bank 0 (no __using(1..3)).
  */
 
 #define CONTEXT_FRAME_SIZE 16  /* 2-byte PC + 13 regs + BP */
@@ -83,7 +85,15 @@ void hal_sdcc_save_and_schedule(void) {
         hal_swap_sp >= hal_idata_stack_base) {
         len = (hal_u8)(hal_swap_sp - hal_idata_stack_base + 1);
         if (len > task_table[prev].stack_size) {
-            len = (hal_u8)task_table[prev].stack_size;
+            /* Trap immediately instead of silently truncating a corrupted stack */
+#if defined(HAL_USE_CUSTOM_STACK_HOOK) && HAL_USE_CUSTOM_STACK_HOOK
+            extern void hal_stack_overflow_hook(hal_task_id_t task_id);
+            hal_stack_overflow_hook(prev);
+#else
+            EA = 0;
+            while (1) {
+            }
+#endif
         }
         dst = task_table[prev].stack_base;
         src = (hal_u8 HAL_IDATA *)hal_idata_stack_base;
@@ -253,12 +263,12 @@ void hal_start_first_task(void) __naked {
     __endasm;
 }
 
-/* Initialize ascending 8051 context frame inside the task's XDATA buffer. */
-void hal_context_init_stack(hal_u8 HAL_XDATA * stack, hal_size_t stack_size, hal_func_ptr_t task_func) {
+/* Initialize ascending 8051 context frame for an explicit TCB slot. */
+void hal_context_init_stack_slot(hal_task_id_t slot, hal_u8 HAL_XDATA * stack, hal_size_t stack_size, hal_func_ptr_t task_func) {
     hal_u16 func_addr;
     hal_u8 i;
 
-    if (stack == (hal_u8 HAL_XDATA *)HAL_NULL || stack_size < CONTEXT_FRAME_SIZE) {
+    if (stack == (hal_u8 HAL_XDATA *)HAL_NULL || stack_size < CONTEXT_FRAME_SIZE || slot >= MAX_TASKS) {
         return;
     }
 
@@ -273,14 +283,21 @@ void hal_context_init_stack(hal_u8 HAL_XDATA * stack, hal_size_t stack_size, hal
         stack[i] = 0x00;
     }
 
-    /* Record initial frame length for the matching task slot */
+    task_sp_len[slot] = CONTEXT_FRAME_SIZE;
+}
+
+/* Compatibility wrapper (omitted on SDCC to save ~60B of 8KB Flash). */
+#if !defined(__SDCC) && !defined(SDCC)
+void hal_context_init_stack(hal_u8 HAL_XDATA * stack, hal_size_t stack_size, hal_func_ptr_t task_func) {
+    hal_u8 i;
     for (i = 0; i < MAX_TASKS; i++) {
         if (task_table[i].state == TASK_DELETED || task_table[i].task_func == (task_func_t)HAL_NULL) {
-            task_sp_len[i] = CONTEXT_FRAME_SIZE;
+            hal_context_init_stack_slot((hal_task_id_t)i, stack, stack_size, task_func);
             break;
         }
     }
 }
+#endif
 
 void hal_timer_init(void) {
     timer0_init();

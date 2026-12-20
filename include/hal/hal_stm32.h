@@ -98,10 +98,59 @@
  * @{
  */
 
-/** @brief 嵌套临界区深度与保存的 PRIMASK */
+/** @brief 嵌套临界区深度与保存的中断屏蔽寄存器值 */
 extern volatile uint32_t hal_critical_depth;
 extern volatile uint32_t hal_saved_irq;
 
+/**
+ * @brief 可选 BASEPRI 临界区模式（默认 0=PRIMASK，兼容无 __NVIC_PRIO_BITS 环境）
+ *
+ * 启用 HAL_USE_BASEPRI=1 后，临界区仅屏蔽优先级值 >= HAL_MAX_SYSCALL_INTERRUPT_PRIORITY
+ * 的中断，允许更高优先级外设中断继续实时响应（这些 ISR 不得调用 RTOS API）。
+ */
+#ifndef HAL_USE_BASEPRI
+#define HAL_USE_BASEPRI  0
+#endif
+
+#if HAL_USE_BASEPRI && defined(__NVIC_PRIO_BITS)
+#ifndef HAL_MAX_SYSCALL_INTERRUPT_PRIORITY
+#define HAL_MAX_SYSCALL_INTERRUPT_PRIORITY  ((uint32_t)(5U << (8U - __NVIC_PRIO_BITS)))
+#endif
+
+static inline void hal_enter_critical_stm32(void) {
+    uint32_t basepri;
+    __asm volatile(
+        "mrs %0, basepri\n\t"
+        "msr basepri, %1\n\t"
+        "dsb\n\t"
+        "isb"
+        : "=r"(basepri)
+        : "r"(HAL_MAX_SYSCALL_INTERRUPT_PRIORITY)
+        : "memory"
+    );
+    if (hal_critical_depth == 0) {
+        hal_saved_irq = basepri;
+    }
+    if (hal_critical_depth < 0xFFFFFFFFUL) {
+        hal_critical_depth++;
+    }
+}
+
+static inline void hal_exit_critical_stm32(void) {
+    if (hal_critical_depth > 0) {
+        hal_critical_depth--;
+        if (hal_critical_depth == 0) {
+            __asm volatile(
+                "msr basepri, %0\n\t"
+                "isb"
+                :
+                : "r"(hal_saved_irq)
+                : "memory"
+            );
+        }
+    }
+}
+#else
 /**
  * @brief 进入临界区（支持嵌套，保存并关闭 PRIMASK）
  */
@@ -127,6 +176,12 @@ static inline void hal_exit_critical_stm32(void) {
         }
     }
 }
+#endif /* HAL_USE_BASEPRI */
+
+/** @brief SysTick 中断优先级（默认高于 PendSV 0xFF，低于高优先级外设中断） */
+#ifndef HAL_SYSTICK_PRIORITY
+#define HAL_SYSTICK_PRIORITY  0xFEU
+#endif
 
 /** @brief 进入临界区宏 */
 #define HAL_ENTER_CRITICAL()  hal_enter_critical_stm32()
