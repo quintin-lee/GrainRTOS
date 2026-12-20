@@ -42,6 +42,18 @@ hal_task_id_t current_task = 0;
 /** @brief 系统中任务总数（包括已删除但未复用的槽位） */
 hal_u8 num_tasks = 0;
 
+/** @brief 嵌套临界区深度与保存的中断状态 */
+#if defined(STM32F103xB) || defined(STM32F407xx) || defined(__ARMCC_VERSION)
+volatile hal_u32 hal_critical_depth = 0;
+volatile hal_u32 hal_saved_irq = 0;
+#else
+volatile unsigned char hal_critical_depth = 0;
+volatile unsigned char hal_saved_irq = 0;
+#endif
+
+/** @brief 安全校验任务 ID（兼容有符号/无符号 hal_task_id_t） */
+#define IS_VALID_TASK_ID(id) ((id) != HAL_TASK_ID_INVALID && (hal_u32)(id) < (hal_u32)num_tasks)
+
 /** @brief RTOS 运行标志（0=未启动, 1=运行中） */
 hal_u8 rtos_running = 0;
 
@@ -83,6 +95,8 @@ void kernel_init(void) {
     current_task = 0;
     num_tasks = 0;
     rtos_running = 0;
+    hal_critical_depth = 0;
+    hal_saved_irq = 0;
 }
 
 /**
@@ -123,6 +137,12 @@ hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_si
     if (i >= MAX_TASKS) {
         EXIT_CRITICAL();
         return HAL_TASK_ID_INVALID;  /* 任务表已满 */
+    }
+
+    /* 若复用延迟释放栈的已删除槽位，先回收旧栈 */
+    if (task_table[i].stack_base != (hal_u8 HAL_XDATA *)HAL_NULL) {
+        mem_free(task_table[i].stack_base);
+        task_table[i].stack_base = (hal_u8 HAL_XDATA *)HAL_NULL;
     }
 
     /* 分配栈内存 */
@@ -178,16 +198,22 @@ hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_si
  * @note 在临界区内执行
  */
 void task_suspend(hal_task_id_t task_id) {
+    hal_u8 need_yield = 0;
+
     ENTER_CRITICAL();
-    if (task_id < num_tasks && task_table[task_id].task_func != (task_func_t)HAL_NULL) {
+    if (IS_VALID_TASK_ID(task_id) && task_table[task_id].task_func != (task_func_t)HAL_NULL) {
         if (task_table[task_id].state == TASK_RUNNING && task_id == current_task) {
             task_table[task_id].state = TASK_SUSPENDED;
-            task_yield();  /* 触发上下文切换 */
+            need_yield = 1;
         } else {
             task_table[task_id].state = TASK_SUSPENDED;
         }
     }
     EXIT_CRITICAL();
+
+    if (need_yield) {
+        task_yield();  /* 临界区外触发上下文切换 */
+    }
 }
 
 /**
@@ -207,7 +233,7 @@ void task_suspend(hal_task_id_t task_id) {
  */
 void task_resume(hal_task_id_t task_id) {
     ENTER_CRITICAL();
-    if (task_id < num_tasks && task_table[task_id].task_func != (task_func_t)HAL_NULL) {
+    if (IS_VALID_TASK_ID(task_id) && task_table[task_id].task_func != (task_func_t)HAL_NULL) {
         if (task_table[task_id].state == TASK_SUSPENDED) {
             task_table[task_id].state = TASK_READY;
             task_table[task_id].delay_ticks = 0;
@@ -236,25 +262,30 @@ void task_resume(hal_task_id_t task_id) {
  * @warning 删除任务后其栈内存将被释放，确保没有其他引用
  */
 void task_delete(hal_task_id_t task_id) {
+    hal_u8 need_yield = 0;
+
     ENTER_CRITICAL();
-    if (task_id < num_tasks && task_table[task_id].task_func != (task_func_t)HAL_NULL) {
-        if (task_table[task_id].stack_base != (hal_u8 HAL_XDATA *)HAL_NULL) {
+    if (IS_VALID_TASK_ID(task_id) && task_table[task_id].task_func != (task_func_t)HAL_NULL) {
+        /* 正在运行的当前任务不能在切换前释放自身栈，留待槽位复用时回收 */
+        if (task_id == current_task && rtos_running) {
+            need_yield = 1;
+        } else if (task_table[task_id].stack_base != (hal_u8 HAL_XDATA *)HAL_NULL) {
             mem_free(task_table[task_id].stack_base);
+            task_table[task_id].stack_base = (hal_u8 HAL_XDATA *)HAL_NULL;
         }
 
         task_table[task_id].state = TASK_DELETED;
         task_table[task_id].task_func = (task_func_t)HAL_NULL;
         task_table[task_id].stack_ptr = (hal_u8 HAL_XDATA *)HAL_NULL;
-        task_table[task_id].stack_base = (hal_u8 HAL_XDATA *)HAL_NULL;
         task_table[task_id].stack_size = 0;
         task_table[task_id].delay_ticks = 0;
         task_table[task_id].wait_eg = (event_group_t HAL_XDATA *)HAL_NULL;
-
-        if (task_id == current_task && rtos_running) {
-            task_yield();
-        }
     }
     EXIT_CRITICAL();
+
+    if (need_yield) {
+        task_yield();
+    }
 }
 
 /**
@@ -314,10 +345,11 @@ void task_yield(void) {
  */
 hal_priority_t task_set_priority(hal_task_id_t task_id, hal_priority_t priority) {
     hal_priority_t old_priority;
-    if (task_id >= num_tasks || task_table[task_id].task_func == (task_func_t)HAL_NULL) {
+    ENTER_CRITICAL();
+    if (!IS_VALID_TASK_ID(task_id) || task_table[task_id].task_func == (task_func_t)HAL_NULL) {
+        EXIT_CRITICAL();
         return HAL_PRIORITY_IDLE;
     }
-    ENTER_CRITICAL();
     old_priority = task_table[task_id].priority;
     task_table[task_id].priority = priority;
     EXIT_CRITICAL();
@@ -344,44 +376,50 @@ hal_priority_t task_set_priority(hal_task_id_t task_id, hal_priority_t priority)
  * @warning 该函数在中断上下文中调用，不应被应用代码直接调用
  */
 void scheduler(void) {
-    hal_task_id_t next_task = current_task;
+    hal_task_id_t next_task = HAL_TASK_ID_INVALID;
     hal_u8 i;
-    hal_priority_t best_priority = task_table[current_task].priority;
-    hal_u8 found = 0;
+    hal_u8 current_runnable;
+    hal_u8 can_rr;
+    hal_priority_t best_priority;
+
+    if (num_tasks == 0) {
+        return;
+    }
+
+    current_runnable = (task_table[current_task].state == TASK_RUNNING) ? 1 : 0;
 
     /* 递减当前任务时间片 */
-    if (task_table[current_task].state == TASK_RUNNING && HAL_TIME_SLICE > 0) {
+    if (current_runnable && HAL_TIME_SLICE > 0) {
         if (task_table[current_task].time_slice > 0) {
             task_table[current_task].time_slice--;
         }
     }
 
-    /* 查找最高优先级就绪任务 */
+    can_rr = (current_runnable && HAL_TIME_SLICE > 0 && task_table[current_task].time_slice == 0) ? 1 : 0;
+    best_priority = current_runnable ? task_table[current_task].priority : 0xFF;
+
+    /* 全表扫描查找最高优先级就绪任务（同优先级按轮转顺序） */
     for (i = 0; i < num_tasks; i++) {
-        hal_task_id_t candidate = (current_task + 1 + i) % num_tasks;
-        if (task_table[candidate].state == TASK_READY) {
-            hal_u8 should_switch = 0;
-            
-            if (task_table[candidate].priority < best_priority) {
-                /* 发现更高优先级任务 */
-                should_switch = 1;
-            } else if (task_table[candidate].priority == best_priority && 
-                       task_table[current_task].time_slice == 0) {
-                /* 同优先级但时间片耗尽（轮转） */
-                should_switch = 1;
-            }
-            
-            if (should_switch) {
+        hal_task_id_t candidate = (hal_task_id_t)((current_task + 1 + i) % num_tasks);
+        if (task_table[candidate].state != TASK_READY) {
+            continue;
+        }
+
+        if (next_task == HAL_TASK_ID_INVALID) {
+            if (!current_runnable ||
+                task_table[candidate].priority < best_priority ||
+                (can_rr && task_table[candidate].priority == best_priority)) {
                 best_priority = task_table[candidate].priority;
                 next_task = candidate;
-                found = 1;
-                break;
             }
+        } else if (task_table[candidate].priority < best_priority) {
+            best_priority = task_table[candidate].priority;
+            next_task = candidate;
         }
     }
 
     /* 切换到新任务 */
-    if (found && next_task != current_task) {
+    if (next_task != HAL_TASK_ID_INVALID && next_task != current_task) {
         if (task_table[current_task].state == TASK_RUNNING) {
             task_table[current_task].state = TASK_READY;
         }
@@ -477,8 +515,11 @@ void start_rtos(void) {
  */
 hal_u8 get_task_state(hal_task_id_t task_id) {
     hal_u8 state;
-    if (task_id >= num_tasks) return TASK_DELETED;
     ENTER_CRITICAL();
+    if (!IS_VALID_TASK_ID(task_id)) {
+        EXIT_CRITICAL();
+        return TASK_DELETED;
+    }
     state = task_table[task_id].state;
     EXIT_CRITICAL();
     return state;

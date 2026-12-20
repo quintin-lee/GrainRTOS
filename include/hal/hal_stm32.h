@@ -91,22 +91,34 @@
  * @{
  */
 
+/** @brief 嵌套临界区深度与保存的 PRIMASK */
+extern volatile uint32_t hal_critical_depth;
+extern volatile uint32_t hal_saved_irq;
+
 /**
- * @brief 进入临界区（使用 PRIMASK 关闭中断）
- * 
- * @note 使用 cpsid i 指令设置 PRIMASK
+ * @brief 进入临界区（支持嵌套，保存并关闭 PRIMASK）
  */
 static inline void hal_enter_critical_stm32(void) {
-    __asm volatile("cpsid i" : : : "memory");
+    uint32_t primask;
+    __asm volatile("mrs %0, primask\n\tcpsid i" : "=r"(primask) : : "memory");
+    if (hal_critical_depth == 0) {
+        hal_saved_irq = primask;
+    }
+    if (hal_critical_depth < 0xFFFFFFFFUL) {
+        hal_critical_depth++;
+    }
 }
 
 /**
- * @brief 退出临界区（使用 PRIMASK 恢复中断）
- * 
- * @note 使用 cpsie i 指令清除 PRIMASK
+ * @brief 退出临界区（支持嵌套，最外层恢复 PRIMASK）
  */
 static inline void hal_exit_critical_stm32(void) {
-    __asm volatile("cpsie i" : : : "memory");
+    if (hal_critical_depth > 0) {
+        hal_critical_depth--;
+        if (hal_critical_depth == 0) {
+            __asm volatile("msr primask, %0" : : "r"(hal_saved_irq) : "memory");
+        }
+    }
 }
 
 /** @brief 进入临界区宏 */
@@ -214,6 +226,18 @@ typedef hal_u8    hal_priority_t;
  * @defgroup hal_stm32_constants 常量定义
  * @{
  */
+
+/** @brief 布尔类型 */
+typedef hal_u8    hal_bool;
+#define HAL_TRUE  ((hal_bool)1)
+#define HAL_FALSE ((hal_bool)0)
+
+/** @brief 位操作宏 */
+#define HAL_BIT(n)              ((hal_u8)(1U << (n)))
+#define HAL_SET_BIT(var, n)     ((var) |= HAL_BIT(n))
+#define HAL_CLEAR_BIT(var, n)   ((var) &= ~HAL_BIT(n))
+#define HAL_TOGGLE_BIT(var, n)  ((var) ^= HAL_BIT(n))
+#define HAL_CHECK_BIT(var, n)   (((var) & HAL_BIT(n)) != 0)
 
 /** @brief 无效任务 ID */
 #define HAL_TASK_ID_INVALID  (-1)

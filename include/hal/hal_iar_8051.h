@@ -75,11 +75,25 @@
 /** @brief 包含 IAR 内联函数头文件 */
 #include <intrinsics.h>
 
-/** @brief 进入临界区（使用 IAR 内联函数关闭中断） */
-#define HAL_ENTER_CRITICAL()  do { __disable_interrupt(); } while(0)
+/** @brief 嵌套临界区深度与保存的中断标志 */
+extern volatile unsigned char hal_critical_depth;
+extern volatile unsigned char hal_saved_irq;
 
-/** @brief 退出临界区（使用 IAR 内联函数恢复中断） */
-#define HAL_EXIT_CRITICAL()   do { __enable_interrupt(); } while(0)
+/** @brief 进入临界区（支持嵌套，保存原中断状态） */
+#define HAL_ENTER_CRITICAL()  do { \
+    unsigned char _prev_ie = __get_interrupt_state(); \
+    __disable_interrupt(); \
+    if (hal_critical_depth == 0) { hal_saved_irq = _prev_ie; } \
+    if (hal_critical_depth < 255) { hal_critical_depth++; } \
+} while(0)
+
+/** @brief 退出临界区（支持嵌套，最外层恢复原中断状态） */
+#define HAL_EXIT_CRITICAL()   do { \
+    if (hal_critical_depth > 0) { \
+        hal_critical_depth--; \
+        if (hal_critical_depth == 0) { __set_interrupt_state(hal_saved_irq); } \
+    } \
+} while(0)
 
 /** @} */
 

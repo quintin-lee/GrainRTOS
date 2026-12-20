@@ -52,6 +52,9 @@
  * @{
  */
 
+/** @brief 无裸函数属性 */
+#define HAL_NAKED
+
 /** @brief 内部 RAM 大小（字节） */
 #define HAL_RAM_SIZE    256
 
@@ -68,11 +71,25 @@
  * @{
  */
 
-/** @brief 进入临界区（关闭全局中断） */
-#define HAL_ENTER_CRITICAL()  do { EA = 0; } while(0)
+/** @brief 嵌套临界区深度与保存的中断标志 */
+extern volatile unsigned char hal_critical_depth;
+extern volatile unsigned char hal_saved_irq;
 
-/** @brief 退出临界区（恢复全局中断） */
-#define HAL_EXIT_CRITICAL()   do { EA = 1; } while(0)
+/** @brief 进入临界区（支持嵌套，保存原 EA 状态） */
+#define HAL_ENTER_CRITICAL()  do { \
+    unsigned char _prev_ea = EA; \
+    EA = 0; \
+    if (hal_critical_depth == 0) { hal_saved_irq = _prev_ea; } \
+    if (hal_critical_depth < 255) { hal_critical_depth++; } \
+} while(0)
+
+/** @brief 退出临界区（支持嵌套，最外层恢复原 EA 状态） */
+#define HAL_EXIT_CRITICAL()   do { \
+    if (hal_critical_depth > 0) { \
+        hal_critical_depth--; \
+        if (hal_critical_depth == 0) { EA = hal_saved_irq; } \
+    } \
+} while(0)
 
 /** @} */
 
