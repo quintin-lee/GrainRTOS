@@ -121,7 +121,7 @@ static inline void hal_enter_critical_stm32(void) {
     uint32_t basepri;
     __asm volatile(
         "mrs %0, basepri\n\t"
-        "msr basepri, %1\n\t"
+        "msr basepri_max, %1\n\t"
         "dsb\n\t"
         "isb"
         : "=r"(basepri)
@@ -178,9 +178,17 @@ static inline void hal_exit_critical_stm32(void) {
 }
 #endif /* HAL_USE_BASEPRI */
 
-/** @brief SysTick 中断优先级（默认高于 PendSV 0xFF，低于高优先级外设中断） */
+/**
+ * @brief SysTick 中断优先级（传给 NVIC_SetPriority，为未左移的 CMSIS 数值 0..((1<<__NVIC_PRIO_BITS)-1)）
+ *
+ * 注意：HAL_MAX_SYSCALL_INTERRUPT_PRIORITY 是左移后的 BASEPRI 寄存器值，二者单位不同。
+ */
 #ifndef HAL_SYSTICK_PRIORITY
+#if defined(__NVIC_PRIO_BITS)
+#define HAL_SYSTICK_PRIORITY  ((uint32_t)((1U << __NVIC_PRIO_BITS) - 2U))
+#else
 #define HAL_SYSTICK_PRIORITY  0xFEU
+#endif
 #endif
 
 /** @brief 进入临界区宏 */

@@ -94,6 +94,7 @@ void hal_context_restore(void) {
 /* Trigger context switch via PendSV exception. */
 void hal_context_switch(void) {
     SCB->ICSR = SCB_ICSR_PENDSVSET_Msk;
+    __asm volatile("dsb\n\tisb" : : : "memory");
 }
 
 /* Return current system tick count (HAL contract). */
@@ -131,6 +132,13 @@ void hal_stm32_start_first_task(void) {
 
 /* C helper called from naked PendSV_Handler to avoid hardcoded TCB offsets. */
 hal_u8 * hal_stm32_switch_context(hal_u8 * saved_psp) {
+    hal_u32 primask;
+    hal_u8 * next_psp;
+
+    /* Mask SysTick/IRQs around scheduler() and task_table updates using a
+     * stack-local PRIMASK save (does not interfere with task critical depth). */
+    __asm volatile("mrs %0, primask\n\tcpsid i" : "=r"(primask) : : "memory");
+
     if (saved_psp != (hal_u8 *)HAL_NULL) {
         if (stm32_in_idle) {
             if (saved_psp < stm32_idle_stack) {
@@ -154,15 +162,17 @@ hal_u8 * hal_stm32_switch_context(hal_u8 * saved_psp) {
 #if defined(HAL_USE_NEWLIB_REENT) && HAL_USE_NEWLIB_REENT
         _impure_ptr = &task_table[current_task].reent;
 #endif
-        return task_table[current_task].stack_ptr;
+        next_psp = task_table[current_task].stack_ptr;
+    } else if (stm32_idle_psp != (hal_u8 *)HAL_NULL) {
+        /* No runnable user task: switch to dedicated WFI idle context */
+        stm32_in_idle = 1;
+        next_psp = stm32_idle_psp;
+    } else {
+        next_psp = saved_psp;
     }
 
-    /* No runnable user task: switch to dedicated WFI idle context */
-    if (stm32_idle_psp != (hal_u8 *)HAL_NULL) {
-        stm32_in_idle = 1;
-        return stm32_idle_psp;
-    }
-    return saved_psp;
+    __asm volatile("msr primask, %0" : : "r"(primask) : "memory");
+    return next_psp;
 }
 
 /* Initialize 8-byte-aligned Cortex-M stack frame for an explicit TCB slot. */
@@ -250,7 +260,11 @@ void hal_timer_init(void) {
     if (reload > 0x00FFFFFFUL) {
         reload = 0x00FFFFFFUL;
     }
-    NVIC_SetPriority(PendSV_IRQn, 0xFF);                  /* Lowest priority for context switch */
+#if defined(__NVIC_PRIO_BITS)
+    NVIC_SetPriority(PendSV_IRQn, (uint32_t)((1U << __NVIC_PRIO_BITS) - 1U)); /* Lowest priority */
+#else
+    NVIC_SetPriority(PendSV_IRQn, 0xFF);
+#endif
     NVIC_SetPriority(SysTick_IRQn, HAL_SYSTICK_PRIORITY); /* Just above PendSV, below fast IRQs */
     SysTick->LOAD = reload;
     SysTick->VAL = 0;

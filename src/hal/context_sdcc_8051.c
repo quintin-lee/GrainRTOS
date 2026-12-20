@@ -85,15 +85,14 @@ void hal_sdcc_save_and_schedule(void) {
         hal_swap_sp >= hal_idata_stack_base) {
         len = (hal_u8)(hal_swap_sp - hal_idata_stack_base + 1);
         if (len > task_table[prev].stack_size) {
-            /* Trap immediately instead of silently truncating a corrupted stack */
+            /* Trap immediately instead of silently truncating or copying past buffer */
 #if defined(HAL_USE_CUSTOM_STACK_HOOK) && HAL_USE_CUSTOM_STACK_HOOK
             extern void hal_stack_overflow_hook(hal_task_id_t task_id);
             hal_stack_overflow_hook(prev);
-#else
+#endif
             EA = 0;
             while (1) {
             }
-#endif
         }
         dst = task_table[prev].stack_base;
         src = (hal_u8 HAL_IDATA *)hal_idata_stack_base;
@@ -114,23 +113,28 @@ void hal_sdcc_save_and_schedule(void) {
             return;
         }
         hal_in_idle_wait = 1;
-        EA = 1;
-        while (task_table[current_task].state != TASK_RUNNING) {
+        while (1) {
+            EA = 0;
             scheduler();
             if (task_table[current_task].state == TASK_RUNNING) {
                 break;
             }
+            EA = 1;
             if (HAL_USE_IDLE_SLEEP) {
                 ENTER_IDLE();
             }
         }
-        EA = 0;
         hal_in_idle_wait = 0;
     }
 
     if (current_task < num_tasks &&
         task_table[current_task].stack_base != (hal_u8 HAL_XDATA *)HAL_NULL &&
         task_sp_len[current_task] > 0) {
+        if (task_sp_len[current_task] > (hal_u8)(0xFF - hal_idata_stack_base) + 1) {
+            EA = 0;
+            while (1) {
+            }
+        }
         hal_next_xptr = (hal_u16)task_table[current_task].stack_base;
         hal_next_len = task_sp_len[current_task];
     } else {
@@ -158,9 +162,9 @@ void hal_context_save(void) {
 void hal_context_restore(void) {
 }
 
-/* Cooperative task switch (called from task_yield() outside critical section).
- * Saves the caller's 13 registers onto IDATA, swaps IDATA<->XDATA via the
- * scheduler, restores the next task's 13 registers, and returns to it. */
+/* Cooperative task switch (MUST be called with EA=1 outside critical sections).
+ * Saves the caller's 14 registers onto IDATA, swaps IDATA<->XDATA via the
+ * scheduler, restores the next task's 14 registers, and returns to it. */
 void hal_context_switch(void) __naked {
     __asm
         push acc
