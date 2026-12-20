@@ -28,7 +28,7 @@ CYAN='\033[0;36m'
 BOLD='\033[1m'
 NC='\033[0m'
 
-BACKTITLE="MiniRTOS Configuration"
+BACKTITLE="GrainRTOS Configuration"
 
 # ============================================================
 # Configuration Data (RT-Thread Kconfig style)
@@ -299,7 +299,7 @@ menu_main() {
     local choice
     while true; do
         choice=$(dialog --backtitle "$BACKTITLE" \
-            --title "MiniRTOS Configuration" \
+            --title "GrainRTOS Configuration" \
             --menu "" 16 60 7 \
             "Hardware Settings"    "Clock, memory, and platform" \
             "Kernel Config"        "Task, tick, and scheduling" \
@@ -531,7 +531,7 @@ menuconfig_main() {
         choice=$(dialog --backtitle "$BACKTITLE" \
             --cancel-label "Exit" \
             --ok-label "Select" \
-            --title "MiniRTOS Configuration" \
+            --title "GrainRTOS Configuration" \
             --menu "" 18 65 10 \
             "Hardware Settings"    "--->  Clock, memory, platform" \
             "Kernel Config"        "--->  Task, tick, scheduling" \

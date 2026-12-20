@@ -1,5 +1,5 @@
 // ============================================================
-// MiniRTOS Application Entry Point
+// GrainRTOS Application Entry Point
 // ============================================================
 // This file demonstrates Multi-Platform support:
 // - 8051 (STC89C52RC)

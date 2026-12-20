@@ -1,9 +1,9 @@
-# Doxygen Configuration for 8051 RTOS
+# Doxygen Configuration for GrainRTOS
 # Generated for RTOS documentation generation
 # Usage: doxygen Doxyfile
 
 # Project Information
-PROJECT_NAME           = "8051 RTOS"
+PROJECT_NAME           = "GrainRTOS"
 PROJECT_NUMBER         = "1.0.0"
 PROJECT_BRIEF          = "Real-Time Operating System for 8051 and STM32"
 PROJECT_LOGO           = 

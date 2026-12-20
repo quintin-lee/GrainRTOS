@@ -4,7 +4,7 @@ test_stats_t test_stats = {0, 0, 0};
 
 void test_init(void) {
     printf("=================================\n");
-    printf("  MiniRTOS Host-based Test Suite\n");
+    printf("  GrainRTOS Host-based Test Suite\n");
     printf("=================================\n");
 }
 

@@ -18,7 +18,7 @@ BLUE='\033[0;34m'
 NC='\033[0m'
 
 echo -e "${BLUE}========================================${NC}"
-echo -e "${BLUE}  MiniRTOS Test Suite${NC}"
+echo -e "${BLUE}  GrainRTOS Test Suite${NC}"
 echo -e "${BLUE}========================================${NC}"
 echo ""
 

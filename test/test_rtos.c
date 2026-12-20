@@ -1,5 +1,5 @@
 // ============================================================
-// MiniRTOS Comprehensive Host-based Unit Tests
+// GrainRTOS Comprehensive Host-based Unit Tests
 // ============================================================
 // Tests all RTOS modules: memory, kernel, mutex, semaphore,
 // event groups, message queue, software timers, and tick timer.

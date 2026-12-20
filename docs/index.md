@@ -1,4 +1,4 @@
-# MiniRTOS 文档
+# GrainRTOS 文档
 
 ## 文档索引
 

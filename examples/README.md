@@ -1,6 +1,6 @@
-# MiniRTOS Examples
+# GrainRTOS Examples
 
-Each directory contains a standalone example demonstrating a specific MiniRTOS feature.
+Each directory contains a standalone example demonstrating a specific GrainRTOS feature.
 
 ## How to Use
 
