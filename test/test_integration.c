@@ -53,15 +53,6 @@ static void reset_state(void) {
 }
 
 /* ============================================================
- * Helper: Record execution order
- * ============================================================ */
-static void record_order(int task_id) {
-    if (g_order_index < 32) {
-        g_execution_order[g_order_index++] = task_id;
-    }
-}
-
-/* ============================================================
  * Helper: Simulate N ticks
  * ============================================================ */
 static void sim_ticks(uint32_t n) {
@@ -365,6 +356,7 @@ void test_event_timeout(void) {
     task_table[id].state = TASK_RUNNING;
     
     hal_u8 result = event_group_wait_timeout(&eg, 0x01, EVENT_WAIT_ANY, 3);
+    (void)result;
     TEST_ASSERT(task_table[id].state == TASK_WAITING, "Task blocked waiting");
     TEST_ASSERT(task_table[id].delay_ticks == 3, "Timeout set to 3 ticks");
     
@@ -487,6 +479,9 @@ void test_priority_event_combination(void) {
 
 /* --- Test 13: Software timer + task delay --- */
 #if HAL_USE_SOFTWARE_TIMER
+static int g_sw_timer_fired = 0;
+static void integration_timer_cb(void) { g_sw_timer_fired++; }
+
 void test_timer_with_task_delay(void) {
     TEST_CASE("Test 13: Software Timer + Task Delay");
     
@@ -495,18 +490,16 @@ void test_timer_with_task_delay(void) {
     reset_state();
     
     sw_timer_init();
+    g_sw_timer_fired = 0;
     
-    static int timer_fired = 0;
-    void timer_cb(void) { timer_fired++; }
-    
-    hal_u8 timer_id = sw_timer_create(3, TIMER_MODE_PERIODIC, timer_cb);
+    hal_u8 timer_id = sw_timer_create(3, TIMER_MODE_PERIODIC, integration_timer_cb);
     TEST_ASSERT(timer_id != HAL_TASK_ID_INVALID, "Timer created");
     
     /* Simulate task delay and timer processing */
     sim_ticks(10);
     
     /* Timer with interval 3 should fire ~3 times in 10 ticks */
-    TEST_ASSERT(timer_fired >= 2, "Timer fired multiple times");
+    TEST_ASSERT(g_sw_timer_fired >= 2, "Timer fired multiple times");
 }
 #endif
 

@@ -14,6 +14,10 @@
 #endif
 #include "rtos.h"
 
+#if !HAL_USE_SOFTWARE_TIMER
+#error "Example 03 requires HAL_USE_SOFTWARE_TIMER=1 (use ./scripts/kconfig.sh apply 8051_full)"
+#endif
+
 #define APP_STACK_SIZE HAL_STACK_SIZE
 
 hal_u8 HAL_XDATA memory_pool[HAL_MEM_POOL_SIZE];

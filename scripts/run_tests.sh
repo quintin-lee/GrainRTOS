@@ -25,14 +25,20 @@ echo ""
 # Step 1: Build test firmware
 echo -e "${YELLOW}[1/3] Building test firmware...${NC}"
 
-# Temporarily replace main.c with test file
+# Temporarily replace main.c with test file (always restored via trap)
+restore_main() {
+    if [ -f src/main.c.bak ]; then
+        mv -f src/main.c.bak src/main.c
+    fi
+}
+trap restore_main EXIT INT TERM
+
 cp src/main.c src/main.c.bak
 cp test/test_rtos.c src/main.c
 
 pio run --environment ${BOARD} 2>&1 | tee build.log
 
-# Restore original main.c
-mv src/main.c.bak src/main.c
+restore_main
 
 if [ ! -f "${FIRMWARE_HEX}" ]; then
     echo -e "${RED}Build failed! Check build.log for details.${NC}"
@@ -50,9 +56,9 @@ fi
 # Step 3: Run tests in simulator
 echo -e "${YELLOW}[2/3] Running tests in ucSim...${NC}"
 
-# Run simulation
-OUTPUT=$(echo -e "step 20000\nregs\nquit" | \
-    timeout 15 s51 -p ${FIRMWARE_IHX} 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
+# Run simulation (pass .ihx positionally; -p is NOT firmware load)
+OUTPUT=$(printf "step 20000\nregs\nquit\n" | \
+    timeout 15 s51 -X 11059200 -t 8052 "${FIRMWARE_IHX}" 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
 
 echo "${OUTPUT}" > ${TEST_LOG}
 
