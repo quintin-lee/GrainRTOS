@@ -862,7 +862,11 @@ hal_u8 get_task_state(hal_task_id_t task_id) {
  * @return 已创建的任务数量（包括已删除但未复用的槽位）
  */
 hal_u8 get_num_tasks(void) {
-    return num_tasks;
+    hal_u8 count;
+    ENTER_CRITICAL();
+    count = num_tasks;
+    EXIT_CRITICAL();
+    return count;
 }
 #endif /* HAL_USE_TASK_CONTROL */
 

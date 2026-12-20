@@ -2869,6 +2869,52 @@ void test_memory_null_free(void) {
 }
 
 // ============================================================
+// Test: Memory - Bounds / bad pointer / max-pool guards
+// ============================================================
+static hal_u8 test_memory_large_pool[0xFFF0];
+
+void test_memory_bounds_guards(void) {
+    TEST_CASE("Memory Bounds and Bad Pointer Guards");
+
+    hal_u8 outside = 0;
+    mem_init(test_memory_pool, 256);
+    hal_size_t baseline = mem_available();
+    TEST_ASSERT(baseline == (hal_size_t)(256 - sizeof(mem_block_t)), "Pool available matches size");
+
+    /* Header and out-of-pool pointers must be ignored without touching pool */
+    mem_free(test_memory_pool);
+    mem_free(test_memory_pool + 1);
+    mem_free(test_memory_pool + sizeof(test_memory_pool));
+    mem_free(&outside);
+    TEST_ASSERT(mem_available() == baseline, "Bad pointers cannot change available memory");
+
+    /* Interior / misaligned pointer is not a real allocation start */
+    hal_u8 * p = (hal_u8 *)mem_alloc(16);
+    TEST_ASSERT(p != (hal_u8 *)HAL_NULL, "Allocation for alignment guard succeeds");
+    hal_size_t after_alloc = mem_available();
+    mem_free(p + 1);
+    mem_free(test_memory_pool + 255);
+    TEST_ASSERT(mem_available() == after_alloc, "Interior frees do not corrupt pool");
+    mem_free(p);
+    TEST_ASSERT(mem_available() == baseline, "Valid free restores baseline");
+
+    /* Near-maximum 16-bit pool size must report without arithmetic wrap */
+    mem_init(test_memory_large_pool, (hal_size_t)sizeof(test_memory_large_pool));
+    hal_size_t large_avail = mem_available();
+    TEST_ASSERT(large_avail == (hal_size_t)(sizeof(test_memory_large_pool) - sizeof(mem_block_t)),
+                "Large 16-bit pool total stays exact");
+    hal_ptr_t lp = mem_alloc(1024);
+    TEST_ASSERT(lp != HAL_NULL, "Large 16-bit pool allocates");
+    mem_free(lp);
+    TEST_ASSERT(mem_available() == large_avail, "Large 16-bit pool fully reclaims");
+
+    /* Too-small pool is rejected and reports zero */
+    mem_init(test_memory_pool, (hal_size_t)sizeof(mem_block_t));
+    TEST_ASSERT(mem_available() == 0, "Header-only pool reports zero available");
+    TEST_ASSERT(mem_alloc(1) == HAL_NULL, "Header-only pool alloc fails");
+}
+
+// ============================================================
 // Test: Kernel - Priority boundary values
 // ============================================================
 void test_kernel_priority_boundaries(void) {
@@ -2970,6 +3016,7 @@ int main(void) {
     test_memory_alloc_free_alloc_pattern();
     test_memory_double_free();
     test_memory_null_free();
+    test_memory_bounds_guards();
 
     // Kernel tests
     test_kernel_init();

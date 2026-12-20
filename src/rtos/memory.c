@@ -177,12 +177,16 @@ void mem_free(hal_ptr_t ptr) {
     mem_block_t HAL_XDATA * curr;
     mem_block_t HAL_XDATA * prev = (mem_block_t HAL_XDATA *)HAL_NULL;
     hal_u8 HAL_XDATA * byte_ptr;
+    hal_size_t offset;
 
     if (ptr == HAL_NULL || pool_start == (hal_u8 HAL_XDATA *)HAL_NULL) return;
 
     byte_ptr = (hal_u8 HAL_XDATA *)ptr;
-    if (byte_ptr < pool_start + MEM_HEADER_SIZE ||
-        byte_ptr >= pool_start + pool_size) {
+    /* Use pool-relative offset instead of pool_start + pool_size to avoid
+     * 16-bit pointer addition wrapping at the top of the XDATA/address space. */
+    if (byte_ptr < pool_start) return;
+    offset = (hal_size_t)(byte_ptr - pool_start);
+    if (offset < MEM_HEADER_SIZE || offset >= pool_size) {
         return;  /* 越界指针 */
     }
 
@@ -226,12 +230,18 @@ void mem_free(hal_ptr_t ptr) {
 hal_size_t mem_available(void) {
     mem_block_t HAL_XDATA * block;
     hal_size_t available = 0;
+    const hal_size_t max_size = (hal_size_t)~(hal_size_t)0;
 
     hal_enter_critical();
     block = first_block;
     while (block != (mem_block_t HAL_XDATA *)HAL_NULL) {
         if (block->is_free) {
-            available += block->size;
+            /* Pool total fits hal_size_t; saturate defensively if metadata is corrupt. */
+            if (block->size > (hal_size_t)(max_size - available)) {
+                available = max_size;
+            } else {
+                available += block->size;
+            }
         }
         block = block->next;
     }
