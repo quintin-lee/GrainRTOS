@@ -98,6 +98,13 @@ PY
         exit 1
     fi
 
+    if [ "$label" = "8051_standard" ] && command -v s51 >/dev/null 2>&1; then
+        echo "=== Running uCsim smoke check [$label] ==="
+        (cd "$out_dir" && bash "$PROJECT_DIR/scripts/verify_simulation.sh" "$out_dir/firmware.ihx")
+    elif [ "$label" = "8051_standard" ]; then
+        echo "SIM SKIP [$label]: s51 not found in PATH (install sdcc-ucsim/ucsim)"
+    fi
+
     echo "PASS [$label]: within budget (Flash free: $((max_flash - flash_used)) B, XRAM free: $((max_xram - xram_used)) B)"
 }
 

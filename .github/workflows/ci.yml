@@ -43,12 +43,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install SDCC
+      - name: Install SDCC and uCsim
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends sdcc
+          sudo apt-get install -y --no-install-recommends sdcc sdcc-ucsim
 
-      - name: Build STC89C52RC and enforce Flash/XRAM budget
+      - name: Build STC89C52RC, enforce Flash/XRAM budget and run uCsim smoke
         run: bash scripts/check_sdcc_size.sh
 
   arm-stm32:
