@@ -11,6 +11,7 @@ compile_commands.json
 # Build and simulation logs
 *.log
 sim_commands.txt
+.agent-logs/
 
 # OS generated files
 .DS_Store

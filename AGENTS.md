@@ -1,11 +1,12 @@
 # GrainRTOS（8051 RTOS）
 
 ## 构建 / 测试
-- 8051 构建：`pio run -e STC89C52RC`
-- Host 单测：`bash scripts/run_host_tests.sh`（134 用例）
-- 仿真验证：`bash scripts/verify_simulation.sh`
-- 任务切换验证：`bash scripts/verify_task_switch.sh`
-- 改完代码：先跑 Host 单测，再跑 8051 构建。
+- 8051 构建：`bash scripts/agent-build.sh`（完整日志 `.agent-logs/build.log`）
+- Host 单测：`bash scripts/agent-test.sh`（完整日志 `.agent-logs/test.log`）
+- 构建 + 单测 + 仿真：`bash scripts/agent-build.sh && bash scripts/agent-test.sh --sim`
+- 需要完整输出时加 `--verbose`；不要直接跑 `pio run` / `run_host_tests.sh`。
+- 任务切换验证：`bash scripts/verify_task_switch.sh`（低频，手动执行）
+- 改完代码：先 `bash scripts/agent-test.sh`，再 `bash scripts/agent-build.sh`。
 
 ## 结构
 - `include/rtos/*.h` + `src/rtos/*.c`：内核/调度/内存/互斥量/信号量/队列/事件/软定时器
