@@ -51,6 +51,7 @@ void task_monitor(void) {
 
     // Create periodic timer (100 ticks interval)
     periodic_id = sw_timer_create(100, TIMER_MODE_PERIODIC, periodic_timer_callback);
+    (void)periodic_id;
     
     // Create one-shot timer (50 ticks delay)
     one_shot_id = sw_timer_create(50, TIMER_MODE_ONE_SHOT, one_shot_callback);

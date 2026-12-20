@@ -39,7 +39,9 @@
 
 // ============================================================
 // Basic GPIO Macros (8051 specific, uses sfr ports)
+// Guarded off on STM32 to avoid colliding with STM32Cube's GPIO_PIN_SET enum.
 // ============================================================
+#if !defined(USE_HAL_DRIVER) && !defined(STM32F103xB) && !defined(STM32F407xx)
 
 // Set a single pin on a port
 // Usage: GPIO_PIN_SET(P1, 3, GPIO_HIGH)
@@ -120,6 +122,8 @@
 
 // Read button state (active low)
 #define BUTTON_PRESSED_AL(port, pin) (GPIO_PIN_GET(port, pin) == GPIO_LOW)
+
+#endif /* !USE_HAL_DRIVER && !STM32F103xB && !STM32F407xx */
 
 // ============================================================
 // Inline Functions (for type safety; Keil C51 does not support static inline)
