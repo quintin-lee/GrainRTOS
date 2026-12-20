@@ -35,7 +35,6 @@ volatile hal_u8 HAL_DATA hal_swap_sp = 0;
 volatile hal_u8 HAL_DATA hal_next_len = 0;
 volatile hal_u8 HAL_DATA hal_next_xptr_lo = 0;
 volatile hal_u8 HAL_DATA hal_next_xptr_hi = 0;
-volatile hal_u8 HAL_DATA hal_yield_ea = 0;
 volatile hal_u8 HAL_DATA hal_in_idle_wait = 0;
 volatile hal_u8 HAL_DATA hal_in_isr = 0;
 

@@ -13,8 +13,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Check shell script syntax
-        run: bash -n scripts/*.sh
+      - name: Check shell script syntax and 8051 switch ordering
+        run: |
+          bash -n scripts/*.sh
+          bash scripts/check_8051_context_order.sh
 
       - name: Run host unit tests (default + ASAN/UBSAN)
         env:

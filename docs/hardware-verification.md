@@ -34,7 +34,8 @@
 ### C. STC89C52RC（8051 真机）
 - [ ] 在真实晶振（11.0592 MHz）下用逻辑分析仪/示波器确认 `Timer0` 实际 Tick 周期误差。
 - [ ] 验证低功耗 `HAL_USE_IDLE_SLEEP=1` 唤醒与栈溢出 hook（`hal_stack_overflow_hook()`）。
-- [ ] 明确所有业务任务仅在 `EA=1` 临界区外调用 `task_yield()`（`hal_yield_ea` 为单全局）。
+- [ ] 明确所有业务任务仅在 `EA=1` 且在临界区外调用 `task_yield()`。
+- [ ] 使用高频 Timer0 抢占压测验证协作切换/首任务启动的 `setb ea; ret` 退出顺序（中断只在完整恢复寄存器后响应）。
 
 ### D. 稳定性、异常与环境测试（全平台）
 - [ ] **24 小时以上烤机（Soak Test）**：同时运行多任务、IPC、软件定时器 daemon 与高频外部中断，监控 `mem_available()`、`mem_get_stack_high_water()`、`kernel_get_total_switches()` 与复位计数。

@@ -630,7 +630,7 @@ bash scripts/run_host_tests.sh
 | 无栈保护 | 无硬件栈溢出检测 | 需合理设置栈大小 (可用 canary 软件检测；手工检查，非自动) |
 | Flash 限制 | 8KB Flash 限制功能扩展 | 需通过 hal_config.h 按需启用模块 |
 | 单地址空间 | 8051 无 MPU/MMU | 无内存保护，任务可互相干扰 |
-| 8051 共享 IDATA 栈 | 上下文切换依赖 bank 0、单全局 `hal_yield_ea` 与 IDATA 快照 | 业务任务须在 EA=1 临界区外调用 `task_yield()`，中断不得切换寄存器 bank |
+| 8051 共享 IDATA 栈 | 上下文切换依赖 bank 0 与 IDATA 快照；切换前清 EA，全部 POP 完成后紧邻 `RET` 恢复 EA | 业务任务须在 EA=1 且在临界区外调用 `task_yield()`，中断不得切换寄存器 bank |
 | Keil/IAR 端口 | 仅 mock 语法/汇编配对检查 | Experimental，未在商业编译器/真机验证 |
 | Host 测试桩 | 不执行真实寄存器切换 | 需配合 uCsim 冒烟与真机/目标验证 |
 | 内存池预算 | `8051_standard` 128B 池只能容纳 3 个 32B 动态栈 | 第 4 个动态任务需扩池或外扩 XRAM |

@@ -39,12 +39,13 @@ extern hal_u8 rtos_running;
 /* Saved length of each task's XDATA stack snapshot (bytes) */
 static hal_u8 HAL_XDATA task_sp_len[MAX_TASKS];
 
-/* Shared scratch vars in DATA space for safe naked ASM stack swapping */
+/* Shared scratch vars in DATA space for safe naked ASM stack swapping.
+ * Context switches preserve the documented EA=1 task-entry contract and
+ * restore EA only immediately before RET. */
 volatile hal_u8 HAL_DATA hal_idata_stack_base = 0x21;
 volatile hal_u8 HAL_DATA hal_swap_sp = 0;
 volatile hal_u8 HAL_DATA hal_next_len = 0;
 volatile hal_u16 HAL_DATA hal_next_xptr = 0;
-volatile hal_u8 HAL_DATA hal_yield_ea = 0;
 volatile hal_u8 HAL_DATA hal_in_idle_wait = 0;
 volatile hal_u8 HAL_DATA hal_in_isr = 0;
 
@@ -170,9 +171,15 @@ void hal_context_restore(void) {
 
 /* Cooperative task switch (MUST be called with EA=1 outside critical sections).
  * Saves the caller's 14 registers onto IDATA, swaps IDATA<->XDATA via the
- * scheduler, restores the next task's 14 registers, and returns to it. */
+ * scheduler, restores the next task's 14 registers, and returns to it.
+ *
+ * EA is cleared before touching shared stack state and restored only after all
+ * POPs, immediately before RET. On 8051, an interrupt is not acknowledged
+ * until after the instruction following the write to IE, so `setb ea; ret`
+ * cannot be preempted on a half-restored frame. */
 void hal_context_switch(void) __naked {
     __asm
+        clr  ea
         push acc
         push b
         push psw
@@ -188,11 +195,6 @@ void hal_context_switch(void) __naked {
         push ar7
         push _bp
         mov  psw, #0
-
-        mov  a, ie
-        anl  a, #0x80
-        mov  _hal_yield_ea, a
-        clr  ea
 
         mov  _hal_swap_sp, sp
         lcall _hal_sdcc_save_and_schedule
@@ -212,10 +214,6 @@ void hal_context_switch(void) __naked {
         dec  r0
         mov  sp, r0
     0002$:
-        mov  a, _hal_yield_ea
-        jz   0003$
-        setb ea
-    0003$:
         pop  _bp
         pop  ar7
         pop  ar6
@@ -230,11 +228,13 @@ void hal_context_switch(void) __naked {
         pop  psw
         pop  b
         pop  acc
+        setb ea
         ret
     __endasm;
 }
 
-/* Launch the first task from start_rtos() after EA=1 and Timer0 init. */
+/* Launch the first task from start_rtos() after Timer0 init. EA stays cleared
+ * while loading the frame and is restored only immediately before RET. */
 void hal_start_first_task(void) __naked {
     __asm
         clr  ea
@@ -254,7 +254,6 @@ void hal_start_first_task(void) __naked {
         dec  r0
         mov  sp, r0
     0002$:
-        setb ea
         pop  _bp
         pop  ar7
         pop  ar6
@@ -269,6 +268,7 @@ void hal_start_first_task(void) __naked {
         pop  psw
         pop  b
         pop  acc
+        setb ea
         ret
     __endasm;
 }

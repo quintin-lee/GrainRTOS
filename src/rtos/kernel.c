@@ -570,8 +570,8 @@ void task_delay(hal_tick_t ticks) {
  * @note 调用后会立即切换到其他任务，当前任务保持就绪态（除非被挂起/删除）
  */
 void task_yield(void) {
-    /* On 8051 hal_yield_ea is a single global, so yielding inside a critical
-     * section is forbidden. Catch violations immediately when asserts are on. */
+    /* 8051 cooperative switching clears/restores EA only around the switch;
+     * yielding inside a critical section would prematurely re-enable IRQs. */
     HAL_ASSERT(hal_critical_depth == 0);
 
     /* Voluntarily give up the CPU: keep the current task runnable so the

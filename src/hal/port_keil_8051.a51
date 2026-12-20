@@ -57,7 +57,6 @@ EXTRN   DATA    (HAL_SWAP_SP)
 EXTRN   DATA    (HAL_NEXT_LEN)
 EXTRN   DATA    (HAL_NEXT_XPTR_LO)
 EXTRN   DATA    (HAL_NEXT_XPTR_HI)
-EXTRN   DATA    (HAL_YIELD_EA)
 EXTRN   DATA    (HAL_IN_IDLE_WAIT)
 EXTRN   DATA    (HAL_IN_ISR)
 EXTRN   DATA    (RTOS_RUNNING)
@@ -78,9 +77,11 @@ PUBLIC  TIMER0_ISR
 
 ; ============================================================
 ; void hal_context_switch(void)
-; Cooperative task switch (call with EA=1 outside critical sections).
+; Cooperative task switch (MUST be called with EA=1 outside critical sections).
+; EA is restored only after all POPs, immediately before RET.
 ; ============================================================
 HAL_CONTEXT_SWITCH:
+        CLR     EA_BIT
         PUSH    ACC_REG
         PUSH    B_REG
         PUSH    PSW_REG
@@ -95,11 +96,6 @@ HAL_CONTEXT_SWITCH:
         PUSH    AR6
         PUSH    AR7
         MOV     PSW_REG, #00H
-
-        MOV     A, IE_REG
-        ANL     A, #080H
-        MOV     HAL_YIELD_EA, A
-        CLR     EA_BIT
 
         MOV     HAL_SWAP_SP, SP_REG
         LCALL   HAL_KEIL_SAVE_AND_SCHEDULE
@@ -119,10 +115,6 @@ CSW_COPY_LOOP:
         DEC     R0
         MOV     SP_REG, R0
 CSW_NO_COPY:
-        MOV     A, HAL_YIELD_EA
-        JZ      CSW_SKIP_EA
-        SETB    EA_BIT
-CSW_SKIP_EA:
         POP     AR7
         POP     AR6
         POP     AR5
@@ -136,6 +128,7 @@ CSW_SKIP_EA:
         POP     PSW_REG
         POP     B_REG
         POP     ACC_REG
+        SETB    EA_BIT
         RET
 
 ; ============================================================
@@ -161,7 +154,6 @@ SFT_COPY_LOOP:
         DEC     R0
         MOV     SP_REG, R0
 SFT_NO_COPY:
-        SETB    EA_BIT
         POP     AR7
         POP     AR6
         POP     AR5
@@ -175,6 +167,7 @@ SFT_NO_COPY:
         POP     PSW_REG
         POP     B_REG
         POP     ACC_REG
+        SETB    EA_BIT
         RET
 
 ; ============================================================
@@ -207,6 +200,7 @@ TIMER0_ISR:
         SUBB    A, #02H
         JC      T0_EXIT
 
+        CLR     EA_BIT
         MOV     HAL_SWAP_SP, SP_REG
         MOV     HAL_IN_ISR, #01H
         LCALL   HAL_KEIL_SAVE_AND_SCHEDULE
@@ -240,6 +234,7 @@ T0_EXIT:
         POP     PSW_REG
         POP     B_REG
         POP     ACC_REG
+        SETB    EA_BIT
         RETI
 
         END
