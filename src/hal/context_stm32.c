@@ -29,6 +29,48 @@
  */
 
 #define STM32_INIT_FRAME_WORDS 17
+#define STM32_IDLE_STACK_SIZE  128
+
+/* Dedicated static idle task stack (does not consume MAX_TASKS or memory_pool) */
+static hal_u8 __attribute__((aligned(8))) stm32_idle_stack[STM32_IDLE_STACK_SIZE];
+static hal_u8 * stm32_idle_psp = (hal_u8 *)HAL_NULL;
+static hal_u8 stm32_in_idle = 0;
+
+static void hal_stm32_idle_task(void) {
+    while (1) {
+        HAL_ENTER_IDLE();
+    }
+}
+
+static hal_u8 * hal_stm32_build_frame(hal_u8 * stack, hal_size_t stack_size, hal_func_ptr_t task_func) {
+    hal_u32 * sp;
+    hal_u8 i;
+
+    if (stack == (hal_u8 *)HAL_NULL || stack_size < (STM32_INIT_FRAME_WORDS * sizeof(hal_u32))) {
+        return (hal_u8 *)HAL_NULL;
+    }
+
+    /* Align stack top down to 8 bytes (AAPCS requirement) */
+    sp = (hal_u32 *)(((uintptr_t)(stack + stack_size)) & ~((uintptr_t)0x07));
+
+    /* Hardware exception frame (popped automatically on EXC_RETURN) */
+    *(--sp) = 0x01000000UL;          /* xPSR (Thumb state) */
+    *(--sp) = (hal_u32)task_func;    /* PC */
+    *(--sp) = 0xFFFFFFFDUL;          /* LR (return to Thread mode using PSP) */
+    *(--sp) = 0x00000000UL;          /* R12 */
+    *(--sp) = 0x00000000UL;          /* R3 */
+    *(--sp) = 0x00000000UL;          /* R2 */
+    *(--sp) = 0x00000000UL;          /* R1 */
+    *(--sp) = 0x00000000UL;          /* R0 */
+
+    /* Software-saved per-task EXC_RETURN + callee registers R11..R4 */
+    *(--sp) = 0xFFFFFFFDUL;          /* EXC_RETURN (Thread mode, PSP, no FPU context) */
+    for (i = 0; i < 8; i++) {
+        *(--sp) = 0x00000000UL;
+    }
+
+    return (hal_u8 *)sp;
+}
 
 /* No-op: hardware + PendSV handle save/restore atomically. */
 void hal_context_save(void) {
@@ -49,6 +91,9 @@ hal_tick_count_t hal_get_tick_count(void) {
 
 /* Safely launch first task using PendSV without switching to PSP=0 in thread mode. */
 void hal_stm32_start_first_task(void) {
+    stm32_in_idle = 0;
+    stm32_idle_psp = hal_stm32_build_frame(stm32_idle_stack, sizeof(stm32_idle_stack), hal_stm32_idle_task);
+
     __asm volatile(
         "movs r0, #0\n"
         "msr psp, r0\n"
@@ -71,50 +116,43 @@ void hal_stm32_start_first_task(void) {
 
 /* C helper called from naked PendSV_Handler to avoid hardcoded TCB offsets. */
 hal_u8 * hal_stm32_switch_context(hal_u8 * saved_psp) {
-    if (saved_psp != (hal_u8 *)HAL_NULL && current_task >= 0 && current_task < num_tasks) {
-        task_table[current_task].stack_ptr = saved_psp;
+    if (saved_psp != (hal_u8 *)HAL_NULL) {
+        if (stm32_in_idle) {
+            stm32_idle_psp = saved_psp;
+        } else if (current_task >= 0 && current_task < num_tasks) {
+            task_table[current_task].stack_ptr = saved_psp;
+        }
     }
 
     scheduler();
 
-    if (current_task >= 0 && current_task < num_tasks) {
+    if (current_task >= 0 && current_task < num_tasks &&
+        task_table[current_task].state == TASK_RUNNING) {
+        stm32_in_idle = 0;
         return task_table[current_task].stack_ptr;
+    }
+
+    /* No runnable user task: switch to dedicated WFI idle context */
+    if (stm32_idle_psp != (hal_u8 *)HAL_NULL) {
+        stm32_in_idle = 1;
+        return stm32_idle_psp;
     }
     return saved_psp;
 }
 
 /* Initialize 8-byte-aligned Cortex-M stack frame for first execution. */
 void hal_context_init_stack(hal_u8 HAL_XDATA * stack, hal_size_t stack_size, hal_func_ptr_t task_func) {
-    hal_u32 * sp;
+    hal_u8 * sp = hal_stm32_build_frame((hal_u8 *)stack, stack_size, task_func);
     hal_u8 i;
 
-    if (stack == (hal_u8 HAL_XDATA *)HAL_NULL || stack_size < (STM32_INIT_FRAME_WORDS * sizeof(hal_u32))) {
+    if (sp == (hal_u8 *)HAL_NULL) {
         return;
-    }
-
-    /* Align stack top down to 8 bytes (AAPCS requirement) */
-    sp = (hal_u32 *)(((uintptr_t)(stack + stack_size)) & ~((uintptr_t)0x07));
-
-    /* Hardware exception frame (popped automatically on EXC_RETURN) */
-    *(--sp) = 0x01000000UL;          /* xPSR (Thumb state) */
-    *(--sp) = (hal_u32)task_func;    /* PC */
-    *(--sp) = 0xFFFFFFFDUL;          /* LR (return to Thread mode using PSP) */
-    *(--sp) = 0x00000000UL;          /* R12 */
-    *(--sp) = 0x00000000UL;          /* R3 */
-    *(--sp) = 0x00000000UL;          /* R2 */
-    *(--sp) = 0x00000000UL;          /* R1 */
-    *(--sp) = 0x00000000UL;          /* R0 */
-
-    /* Software-saved per-task EXC_RETURN + callee registers R11..R4 */
-    *(--sp) = 0xFFFFFFFDUL;          /* EXC_RETURN (Thread mode, PSP, no FPU context) */
-    for (i = 0; i < 8; i++) {
-        *(--sp) = 0x00000000UL;
     }
 
     /* Store final aligned PSP directly into the free TCB slot being created */
     for (i = 0; i < MAX_TASKS; i++) {
         if (task_table[i].state == TASK_DELETED || task_table[i].task_func == (task_func_t)HAL_NULL) {
-            task_table[i].stack_ptr = (hal_u8 *)sp;
+            task_table[i].stack_ptr = sp;
             break;
         }
     }
@@ -171,7 +209,7 @@ void SysTick_Handler(void) {
 
     timer_process_ticks();
 
-    if (rtos_running && num_tasks > 1) {
+    if (rtos_running && (stm32_in_idle || num_tasks > 1)) {
         hal_context_switch();
     }
 }
