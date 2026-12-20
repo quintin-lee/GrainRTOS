@@ -39,6 +39,29 @@ volatile hal_u16 HAL_DATA hal_next_xptr = 0;
 volatile hal_u8 HAL_DATA hal_yield_ea = 0;
 volatile hal_u8 HAL_DATA hal_in_idle_wait = 0;
 
+extern volatile unsigned char hal_critical_depth;
+extern volatile unsigned char hal_saved_irq;
+
+void hal_enter_critical_8051(void) {
+    unsigned char prev_ea = EA;
+    EA = 0;
+    if (hal_critical_depth == 0) {
+        hal_saved_irq = prev_ea;
+    }
+    if (hal_critical_depth < 255) {
+        hal_critical_depth++;
+    }
+}
+
+void hal_exit_critical_8051(void) {
+    if (hal_critical_depth > 0) {
+        hal_critical_depth--;
+        if (hal_critical_depth == 0) {
+            EA = hal_saved_irq;
+        }
+    }
+}
+
 /* Initialize hardware stack base once right before launching first task */
 void hal_sdcc_capture_stack_base(void) {
     hal_idata_stack_base = (hal_u8)(SP + 1);

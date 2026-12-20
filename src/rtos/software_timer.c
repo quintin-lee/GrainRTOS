@@ -71,6 +71,7 @@ hal_u8 sw_timer_create(hal_tick_t interval, hal_u8 mode, timer_callback_t callba
         return HAL_TASK_ID_INVALID;
     }
 
+    hal_enter_critical();
     for (i = 0; i < SOFTWARE_TIMER_MAX; i++) {
         if (timer_pool[i].state == TIMER_STATE_UNUSED) {
             timer_pool[i].state = TIMER_STATE_RUNNING;
@@ -78,10 +79,12 @@ hal_u8 sw_timer_create(hal_tick_t interval, hal_u8 mode, timer_callback_t callba
             timer_pool[i].interval = interval;
             timer_pool[i].remaining = interval;
             timer_pool[i].callback = callback;
+            hal_exit_critical();
             return i;
         }
     }
 
+    hal_exit_critical();
     return HAL_TASK_ID_INVALID;  /* 无空闲槽位 */
 }
 
@@ -97,10 +100,12 @@ hal_u8 sw_timer_create(hal_tick_t interval, hal_u8 mode, timer_callback_t callba
 void sw_timer_start(hal_u8 timer_id) {
     if (timer_id >= SOFTWARE_TIMER_MAX) return;
 
+    hal_enter_critical();
     if (timer_pool[timer_id].state != TIMER_STATE_UNUSED) {
         timer_pool[timer_id].remaining = timer_pool[timer_id].interval;
         timer_pool[timer_id].state = TIMER_STATE_RUNNING;
     }
+    hal_exit_critical();
 }
 
 /**
@@ -115,7 +120,9 @@ void sw_timer_start(hal_u8 timer_id) {
 void sw_timer_stop(hal_u8 timer_id) {
     if (timer_id >= SOFTWARE_TIMER_MAX) return;
 
+    hal_enter_critical();
     timer_pool[timer_id].state = TIMER_STATE_EXPIRED;
+    hal_exit_critical();
 }
 
 /**
@@ -130,8 +137,10 @@ void sw_timer_stop(hal_u8 timer_id) {
 void sw_timer_delete(hal_u8 timer_id) {
     if (timer_id >= SOFTWARE_TIMER_MAX) return;
 
+    hal_enter_critical();
     timer_pool[timer_id].state = TIMER_STATE_UNUSED;
     timer_pool[timer_id].callback = (timer_callback_t)HAL_NULL;
+    hal_exit_critical();
 }
 
 /**
@@ -141,9 +150,13 @@ void sw_timer_delete(hal_u8 timer_id) {
  * @return 定时器状态（见 @ref timer_states）
  */
 hal_u8 sw_timer_get_state(hal_u8 timer_id) {
+    hal_u8 state;
     if (timer_id >= SOFTWARE_TIMER_MAX) return TIMER_STATE_UNUSED;
 
-    return timer_pool[timer_id].state;
+    hal_enter_critical();
+    state = timer_pool[timer_id].state;
+    hal_exit_critical();
+    return state;
 }
 
 /**
@@ -153,9 +166,13 @@ hal_u8 sw_timer_get_state(hal_u8 timer_id) {
  * @return 剩余 tick 数
  */
 hal_tick_t sw_timer_get_remaining(hal_u8 timer_id) {
+    hal_tick_t rem;
     if (timer_id >= SOFTWARE_TIMER_MAX) return 0;
 
-    return timer_pool[timer_id].remaining;
+    hal_enter_critical();
+    rem = timer_pool[timer_id].remaining;
+    hal_exit_critical();
+    return rem;
 }
 
 /**
@@ -185,17 +202,17 @@ void sw_timer_process(void) {
             }
 
             if (timer_pool[i].remaining == 0) {
-                /* 定时器到期，执行回调 */
-                if (timer_pool[i].callback != (timer_callback_t)HAL_NULL) {
-                    timer_pool[i].callback();
-                }
+                timer_callback_t cb = timer_pool[i].callback;
 
+                /* 先更新状态/重装，避免回调内 stop/delete 被覆盖 */
                 if (timer_pool[i].mode == TIMER_MODE_PERIODIC) {
-                    /* 周期模式：重装并继续 */
                     timer_pool[i].remaining = timer_pool[i].interval;
                 } else {
-                    /* 单次模式：标记为已到期 */
                     timer_pool[i].state = TIMER_STATE_EXPIRED;
+                }
+
+                if (cb != (timer_callback_t)HAL_NULL) {
+                    cb();
                 }
             }
         }

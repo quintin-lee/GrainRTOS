@@ -40,6 +40,16 @@
  * @note size 必须为 2 的幂次，否则 size_mask 计算不正确
  */
 void queue_init(queue_t HAL_XDATA * queue, hal_u8 HAL_XDATA * buffer, hal_u8 size) {
+    if (queue == (queue_t HAL_XDATA *)HAL_NULL) return;
+    if (buffer == (hal_u8 HAL_XDATA *)HAL_NULL || size == 0 || (size & (size - 1)) != 0) {
+        queue->buffer = (hal_u8 HAL_XDATA *)HAL_NULL;
+        queue->size_mask = 0;
+        queue->front = 0;
+        queue->rear = 0;
+        queue->count = 0;
+        queue->max_count = 0;
+        return;
+    }
     queue->buffer = buffer;
     queue->size_mask = size - 1;  /* 位掩码，用于快速取模 */
     queue->front = 0;
@@ -67,6 +77,7 @@ void queue_init(queue_t HAL_XDATA * queue, hal_u8 HAL_XDATA * buffer, hal_u8 siz
  */
 hal_u8 queue_send(queue_t HAL_XDATA * queue, hal_u8 data) {
     hal_u8 result;
+    if (queue == (queue_t HAL_XDATA *)HAL_NULL || queue->buffer == (hal_u8 HAL_XDATA *)HAL_NULL) return 0;
 
     ENTER_CRITICAL();
     if (queue->count >= queue->max_count) {
@@ -101,6 +112,9 @@ hal_u8 queue_send(queue_t HAL_XDATA * queue, hal_u8 data) {
  */
 hal_u8 queue_receive(queue_t HAL_XDATA * queue, hal_u8 * data) {
     hal_u8 result;
+    if (queue == (queue_t HAL_XDATA *)HAL_NULL ||
+        queue->buffer == (hal_u8 HAL_XDATA *)HAL_NULL ||
+        data == (hal_u8 *)HAL_NULL) return 0;
 
     ENTER_CRITICAL();
     if (queue->count == 0) {

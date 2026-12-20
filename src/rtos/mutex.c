@@ -33,9 +33,11 @@
  * @param mtx  互斥锁指针
  */
 void mutex_init(mutex_t HAL_XDATA * mtx) {
+    if (mtx == (mutex_t HAL_XDATA *)HAL_NULL) return;
     mtx->locked = 0;
     mtx->owner = HAL_TASK_ID_INVALID;
     mtx->original_priority = HAL_PRIORITY_IDLE;
+    mtx->wait_count = 0;
 }
 
 /**
@@ -57,6 +59,8 @@ void mutex_init(mutex_t HAL_XDATA * mtx) {
  */
 hal_u8 mutex_take(mutex_t HAL_XDATA * mtx) {
     hal_u8 result;
+    if (mtx == (mutex_t HAL_XDATA *)HAL_NULL) return 0;
+
     ENTER_CRITICAL();
     if (!mtx->locked) {
         /* 锁空闲，获取锁 */
@@ -66,7 +70,9 @@ hal_u8 mutex_take(mutex_t HAL_XDATA * mtx) {
         result = 1;
     } else {
         /* 锁已被持有，检查是否需要优先级继承 */
-        if (task_table[current_task].priority < task_table[mtx->owner].priority) {
+        if (mtx->owner != HAL_TASK_ID_INVALID &&
+            (hal_u32)mtx->owner < (hal_u32)num_tasks &&
+            task_table[current_task].priority < task_table[mtx->owner].priority) {
             /* 等待者优先级更高，提升持有者优先级 */
             task_table[mtx->owner].priority = task_table[current_task].priority;
         }
@@ -74,6 +80,40 @@ hal_u8 mutex_take(mutex_t HAL_XDATA * mtx) {
     }
     EXIT_CRITICAL();
     return result;
+}
+
+/**
+ * @brief 获取互斥锁（带超时）
+ *
+ * 尝试获取互斥锁，失败期间触发优先级继承并按 tick 轮询等待。
+ *
+ * @param mtx           互斥锁指针
+ * @param timeout_ticks 超时时间（tick 数）
+ * @return HAL_OK=成功获取, HAL_TIMEOUT=超时
+ */
+hal_u8 mutex_take_timeout(mutex_t HAL_XDATA * mtx, hal_tick_t timeout_ticks) {
+    if (mtx == (mutex_t HAL_XDATA *)HAL_NULL) return HAL_TIMEOUT;
+
+    while (!mutex_take(mtx)) {
+        if (timeout_ticks == 0) {
+            return HAL_TIMEOUT;
+        }
+        ENTER_CRITICAL();
+        if (mtx->wait_count < 255) {
+            mtx->wait_count++;
+        }
+        EXIT_CRITICAL();
+
+        task_delay(1);
+
+        ENTER_CRITICAL();
+        if (mtx->wait_count > 0) {
+            mtx->wait_count--;
+        }
+        EXIT_CRITICAL();
+        timeout_ticks--;
+    }
+    return HAL_OK;
 }
 
 /**
@@ -94,6 +134,8 @@ hal_u8 mutex_take(mutex_t HAL_XDATA * mtx) {
  * @warning 只有锁的持有者才能释放锁
  */
 hal_u8 mutex_give(mutex_t HAL_XDATA * mtx) {
+    if (mtx == (mutex_t HAL_XDATA *)HAL_NULL) return 0;
+
     ENTER_CRITICAL();
     /* 检查调用者是否为持有者 */
     if (!mtx->locked || mtx->owner != current_task) {
@@ -115,7 +157,12 @@ hal_u8 mutex_give(mutex_t HAL_XDATA * mtx) {
  * @return 1=已锁定, 0=未锁定
  */
 hal_u8 mutex_is_locked(mutex_t HAL_XDATA * mtx) {
-    return mtx->locked;
+    hal_u8 locked;
+    if (mtx == (mutex_t HAL_XDATA *)HAL_NULL) return 0;
+    ENTER_CRITICAL();
+    locked = mtx->locked;
+    EXIT_CRITICAL();
+    return locked;
 }
 
 /**
@@ -125,7 +172,12 @@ hal_u8 mutex_is_locked(mutex_t HAL_XDATA * mtx) {
  * @return 持有者任务 ID，如果未锁定则返回 HAL_TASK_ID_INVALID
  */
 hal_task_id_t mutex_get_owner(mutex_t HAL_XDATA * mtx) {
-    return mtx->owner;
+    hal_task_id_t owner;
+    if (mtx == (mutex_t HAL_XDATA *)HAL_NULL) return HAL_TASK_ID_INVALID;
+    ENTER_CRITICAL();
+    owner = mtx->owner;
+    EXIT_CRITICAL();
+    return owner;
 }
 
 #endif /* HAL_USE_MUTEX */

@@ -74,7 +74,7 @@ void sw_timer_init(void);
  * @brief 创建软件定时器
  * 
  * 找到一个空闲的定时器槽位，配置间隔、模式和回调函数。
- * 创建的定时器初始状态为停止，需调用 sw_timer_start() 启动。
+ * 创建的定时器初始状态为运行中，会自动开始倒计时。
  * 
  * @param interval  定时器间隔（tick 数）
  * @param mode      定时器模式（TIMER_MODE_ONE_SHOT 或 TIMER_MODE_PERIODIC）
@@ -96,8 +96,8 @@ void sw_timer_start(hal_u8 timer_id);
 /**
  * @brief 停止定时器
  * 
- * 暂停定时器倒计时，保持当前剩余时间。
- * 可通过 sw_timer_start() 恢复。
+ * 停止定时器倒计时（状态设为 TIMER_STATE_EXPIRED）。
+ * 可通过 sw_timer_start() 重新装入 interval 并重启。
  * 
  * @param timer_id  定时器 ID
  */

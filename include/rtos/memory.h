@@ -99,7 +99,7 @@ hal_size_t mem_available(void);
  * @{
  */
 
-#ifdef HAL_USE_STACK_CANARY
+#if HAL_USE_STACK_CANARY
 
 /** @brief 栈金丝雀值，用于检测栈溢出 */
 #define STACK_CANARY_VALUE  0xA5

@@ -152,7 +152,7 @@ hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_si
         return HAL_TASK_ID_INVALID;  /* 内存不足 */
     }
 
-#ifdef HAL_USE_STACK_CANARY
+#if HAL_USE_STACK_CANARY
     mem_init_stack_canary(stack, stack_size);
 #endif
 

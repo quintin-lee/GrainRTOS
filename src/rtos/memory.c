@@ -28,14 +28,21 @@
 
 #include "rtos/memory.h"
 
+#if defined(STM32F103xB) || defined(STM32F407xx) || defined(__ARMCC_VERSION) || defined(HOST_TEST)
+#define HAL_MEM_ALIGN 4U
+#define MEM_ALIGN_UP(n) (((n) + (HAL_MEM_ALIGN - 1U)) & ~(HAL_MEM_ALIGN - 1U))
+#else
+#define MEM_ALIGN_UP(n) (n)
+#endif
+
 /** @brief 内存池起始地址 */
-static hal_u8 HAL_XDATA * pool_start;
+static hal_u8 HAL_XDATA * pool_start = (hal_u8 HAL_XDATA *)HAL_NULL;
 
 /** @brief 内存池总大小 */
-static hal_size_t pool_size;
+static hal_size_t pool_size = 0;
 
 /** @brief 第一个内存块（链表头） */
-static mem_block_t HAL_XDATA * first_block;
+static mem_block_t HAL_XDATA * first_block = (mem_block_t HAL_XDATA *)HAL_NULL;
 
 /**
  * @brief 初始化内存池
@@ -54,6 +61,15 @@ static mem_block_t HAL_XDATA * first_block;
  * @note 必须在调用 mem_alloc() 之前调用
  */
 void mem_init(hal_u8 HAL_XDATA * mem_pool, hal_size_t size) {
+    hal_enter_critical();
+    if (mem_pool == (hal_u8 HAL_XDATA *)HAL_NULL || size <= sizeof(mem_block_t)) {
+        pool_start = (hal_u8 HAL_XDATA *)HAL_NULL;
+        pool_size = 0;
+        first_block = (mem_block_t HAL_XDATA *)HAL_NULL;
+        hal_exit_critical();
+        return;
+    }
+
     pool_start = mem_pool;
     pool_size = size;
 
@@ -62,6 +78,7 @@ void mem_init(hal_u8 HAL_XDATA * mem_pool, hal_size_t size) {
     first_block->size = size - sizeof(mem_block_t);
     first_block->is_free = 1;
     first_block->next = (mem_block_t HAL_XDATA *)HAL_NULL;
+    hal_exit_critical();
 }
 
 /**
@@ -86,29 +103,35 @@ void mem_init(hal_u8 HAL_XDATA * mem_pool, hal_size_t size) {
 hal_ptr_t mem_alloc(hal_size_t size) {
     mem_block_t HAL_XDATA * block;
     mem_block_t HAL_XDATA * new_block;
+    hal_size_t aligned_size;
 
     if (size == 0) return HAL_NULL;
+    aligned_size = MEM_ALIGN_UP(size);
+    if (aligned_size < size) return HAL_NULL;  /* 防止溢出 */
 
+    hal_enter_critical();
     block = first_block;
     while (block != (mem_block_t HAL_XDATA *)HAL_NULL) {
-        if (block->is_free && block->size >= size) {
+        if (block->is_free && block->size >= aligned_size) {
             /* 找到合适的块 */
             /* 如果剩余空间足够创建一个新块，则分割 */
-            if (block->size > size + sizeof(mem_block_t)) {
-                new_block = (mem_block_t HAL_XDATA *)((hal_u8 HAL_XDATA *)block + sizeof(mem_block_t) + size);
-                new_block->size = block->size - size - sizeof(mem_block_t);
+            if (block->size > aligned_size + sizeof(mem_block_t)) {
+                new_block = (mem_block_t HAL_XDATA *)((hal_u8 HAL_XDATA *)block + sizeof(mem_block_t) + aligned_size);
+                new_block->size = block->size - aligned_size - sizeof(mem_block_t);
                 new_block->is_free = 1;
                 new_block->next = block->next;
-                block->size = size;
+                block->size = aligned_size;
                 block->next = new_block;
             }
             block->is_free = 0;
+            hal_exit_critical();
             /* 返回数据区指针（跳过头部） */
             return (hal_ptr_t)((hal_u8 HAL_XDATA *)block + sizeof(mem_block_t));
         }
         block = block->next;
     }
 
+    hal_exit_critical();
     return HAL_NULL;  /* 未找到合适的块 */
 }
 
@@ -131,12 +154,32 @@ hal_ptr_t mem_alloc(hal_size_t size) {
  */
 void mem_free(hal_ptr_t ptr) {
     mem_block_t HAL_XDATA * block;
-    mem_block_t HAL_XDATA * prev;
+    mem_block_t HAL_XDATA * curr;
+    mem_block_t HAL_XDATA * prev = (mem_block_t HAL_XDATA *)HAL_NULL;
+    hal_u8 HAL_XDATA * byte_ptr;
 
-    if (ptr == HAL_NULL) return;
+    if (ptr == HAL_NULL || pool_start == (hal_u8 HAL_XDATA *)HAL_NULL) return;
 
-    /* 获取块头部（在分配指针之前） */
-    block = (mem_block_t HAL_XDATA *)((hal_u8 HAL_XDATA *)ptr - sizeof(mem_block_t));
+    byte_ptr = (hal_u8 HAL_XDATA *)ptr;
+    if (byte_ptr < pool_start + sizeof(mem_block_t) ||
+        byte_ptr >= pool_start + pool_size) {
+        return;  /* 越界指针 */
+    }
+
+    block = (mem_block_t HAL_XDATA *)(byte_ptr - sizeof(mem_block_t));
+
+    hal_enter_critical();
+    /* 校验块确实在链表中，并防止重复释放 */
+    curr = first_block;
+    while (curr != (mem_block_t HAL_XDATA *)HAL_NULL && curr != block) {
+        prev = curr;
+        curr = curr->next;
+    }
+    if (curr == (mem_block_t HAL_XDATA *)HAL_NULL || block->is_free) {
+        hal_exit_critical();
+        return;
+    }
+
     block->is_free = 1;
 
     /* 如果后一个块也是空闲的，合并 */
@@ -145,18 +188,12 @@ void mem_free(hal_ptr_t ptr) {
         block->next = block->next->next;
     }
 
-    /* 查找前一个块，如果也是空闲的，合并 */
-    prev = first_block;
-    while (prev != (mem_block_t HAL_XDATA *)HAL_NULL) {
-        if (prev->next == block) {
-            if (prev->is_free) {
-                prev->size += sizeof(mem_block_t) + block->size;
-                prev->next = block->next;
-            }
-            break;
-        }
-        prev = prev->next;
+    /* 如果前一个块也是空闲的，合并 */
+    if (prev != (mem_block_t HAL_XDATA *)HAL_NULL && prev->is_free) {
+        prev->size += sizeof(mem_block_t) + block->size;
+        prev->next = block->next;
     }
+    hal_exit_critical();
 }
 
 /**
@@ -170,6 +207,7 @@ hal_size_t mem_available(void) {
     mem_block_t HAL_XDATA * block;
     hal_size_t available = 0;
 
+    hal_enter_critical();
     block = first_block;
     while (block != (mem_block_t HAL_XDATA *)HAL_NULL) {
         if (block->is_free) {
@@ -177,6 +215,7 @@ hal_size_t mem_available(void) {
         }
         block = block->next;
     }
+    hal_exit_critical();
     return available;
 }
 
@@ -185,7 +224,7 @@ hal_size_t mem_available(void) {
  * @{
  */
 
-#ifdef HAL_USE_STACK_CANARY
+#if HAL_USE_STACK_CANARY
 
 /**
  * @brief 初始化栈金丝雀

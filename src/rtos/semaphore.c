@@ -40,7 +40,8 @@
  * @endcode
  */
 void sem_init(semaphore_t HAL_XDATA * sem, hal_u8 initial, hal_u8 max) {
-    sem->count = initial;
+    if (sem == (semaphore_t HAL_XDATA *)HAL_NULL) return;
+    sem->count = (initial > max) ? max : initial;
     sem->max_count = max;
 }
 
@@ -57,6 +58,7 @@ void sem_init(semaphore_t HAL_XDATA * sem, hal_u8 initial, hal_u8 max) {
  */
 hal_u8 sem_take(semaphore_t HAL_XDATA * sem) {
     hal_u8 result;
+    if (sem == (semaphore_t HAL_XDATA *)HAL_NULL) return 0;
 
     ENTER_CRITICAL();
     if (sem->count > 0) {
@@ -83,6 +85,7 @@ hal_u8 sem_take(semaphore_t HAL_XDATA * sem) {
  */
 hal_u8 sem_give(semaphore_t HAL_XDATA * sem) {
     hal_u8 result;
+    if (sem == (semaphore_t HAL_XDATA *)HAL_NULL) return 0;
 
     ENTER_CRITICAL();
     if (sem->count < sem->max_count) {

@@ -43,13 +43,13 @@
 void sem_init(semaphore_t HAL_XDATA * sem, hal_u8 initial, hal_u8 max);
 
 /**
- * @brief 获取信号量（阻塞）
+ * @brief 获取信号量（非阻塞）
  * 
- * 尝试获取信号量，计数减 1。如果计数为 0，当前任务进入等待态，
- * 直到其他任务或中断调用 sem_give()。
+ * 尝试获取信号量，若计数大于 0 则减 1 并返回成功；
+ * 若计数为 0 则立即返回失败。如需等待请使用 sem_take_timeout()。
  * 
  * @param sem  信号量指针
- * @return 1=成功获取, 0=失败（不应发生，因为会阻塞等待）
+ * @return 1=成功获取, 0=无可用资源
  */
 hal_u8 sem_take(semaphore_t HAL_XDATA * sem);
 

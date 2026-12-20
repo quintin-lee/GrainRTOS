@@ -60,8 +60,8 @@
 /** @brief 内部 RAM 大小（字节） */
 #define HAL_RAM_SIZE    256
 
-/** @brief 外部 RAM 大小（字节，可配置） */
-#define HAL_XRAM_SIZE   512
+/** @brief 外部 RAM 大小（字节，STC89C52RC 为 256B） */
+#define HAL_XRAM_SIZE   256
 
 /** @brief Flash 程序存储器大小（字节） */
 #define HAL_FLASH_SIZE  8192
@@ -73,25 +73,15 @@
  * @{
  */
 
-/** @brief 嵌套临界区深度与保存的中断标志 */
-extern volatile unsigned char hal_critical_depth;
-extern volatile unsigned char hal_saved_irq;
+/** @brief 嵌套临界区函数（节省 8051 Flash 体积，支持保存/恢复 EA） */
+extern void hal_enter_critical_8051(void);
+extern void hal_exit_critical_8051(void);
 
 /** @brief 进入临界区（支持嵌套，保存原 EA 状态） */
-#define HAL_ENTER_CRITICAL()  do { \
-    unsigned char _prev_ea = EA; \
-    EA = 0; \
-    if (hal_critical_depth == 0) { hal_saved_irq = _prev_ea; } \
-    if (hal_critical_depth < 255) { hal_critical_depth++; } \
-} while(0)
+#define HAL_ENTER_CRITICAL()  hal_enter_critical_8051()
 
 /** @brief 退出临界区（支持嵌套，最外层恢复原 EA 状态） */
-#define HAL_EXIT_CRITICAL()   do { \
-    if (hal_critical_depth > 0) { \
-        hal_critical_depth--; \
-        if (hal_critical_depth == 0) { EA = hal_saved_irq; } \
-    } \
-} while(0)
+#define HAL_EXIT_CRITICAL()   hal_exit_critical_8051()
 
 /** @} */
 

@@ -55,25 +55,29 @@ void event_group_init(event_group_t HAL_XDATA * eg) {
  */
 void event_group_set(event_group_t HAL_XDATA * eg, hal_u8 flags) {
     hal_u8 i;
+    hal_u8 flags_to_clear = 0;
+
+    if (eg == (event_group_t HAL_XDATA *)HAL_NULL) return;
 
     ENTER_CRITICAL();
     eg->flags |= flags;
 
-    /* 遍历任务表，检查等待该事件组的任务 */
+    /* 先遍历所有等待任务判断唤醒条件，再统一清除消费的标志（广播语义） */
     for (i = 0; i < num_tasks; i++) {
         if (task_table[i].state == TASK_WAITING && task_table[i].wait_eg == eg) {
             hal_u8 set = eg->flags & task_table[i].wait_eg_flags;
-            /* 根据等待模式判断条件是否满足 */
             hal_u8 ok = task_table[i].wait_eg_mode == EVENT_WAIT_ALL ?
                 (set == task_table[i].wait_eg_flags) : (set != 0);
 
             if (ok) {
-                eg->flags &= ~set;  /* 清除已满足的标志 */
+                flags_to_clear |= set;
+                task_table[i].wait_eg_flags = set;  /* 暂存唤醒时命中的标志 */
                 task_table[i].state = TASK_READY;
                 task_table[i].wait_eg = (event_group_t HAL_XDATA *)HAL_NULL;
             }
         }
     }
+    eg->flags &= ~flags_to_clear;
     EXIT_CRITICAL();
 }
 
@@ -121,6 +125,9 @@ void event_group_clear(event_group_t HAL_XDATA * eg, hal_u8 flags) {
 hal_u8 event_group_wait(event_group_t HAL_XDATA * eg, hal_u8 flags, hal_u8 wait_all) {
     hal_u8 set_flags;
     hal_u8 satisfied;
+    hal_task_id_t self = current_task;
+
+    if (eg == (event_group_t HAL_XDATA *)HAL_NULL || flags == 0) return 0;
 
     ENTER_CRITICAL();
     set_flags = eg->flags & flags;
@@ -134,15 +141,18 @@ hal_u8 event_group_wait(event_group_t HAL_XDATA * eg, hal_u8 flags, hal_u8 wait_
     }
 
     /* 条件未满足，进入等待态 */
-    task_table[current_task].wait_eg = eg;
-    task_table[current_task].wait_eg_flags = flags;
-    task_table[current_task].wait_eg_mode = wait_all;
-    task_table[current_task].state = TASK_WAITING;
+    task_table[self].wait_eg = eg;
+    task_table[self].wait_eg_flags = flags;
+    task_table[self].wait_eg_mode = wait_all;
+    task_table[self].state = TASK_WAITING;
     EXIT_CRITICAL();
 
-    scheduler();  /* 触发调度 */
+    task_yield();  /* 触发真实上下文切换 */
 
-    return eg->flags & flags;
+    ENTER_CRITICAL();
+    set_flags = task_table[self].wait_eg_flags;
+    EXIT_CRITICAL();
+    return set_flags;
 }
 
 /**
@@ -166,6 +176,9 @@ hal_u8 event_group_wait_timeout(event_group_t HAL_XDATA * eg, hal_u8 flags, hal_
     hal_u8 set_flags;
     hal_u8 satisfied;
     hal_u8 timeout = 0;
+    hal_task_id_t self = current_task;
+
+    if (eg == (event_group_t HAL_XDATA *)HAL_NULL || flags == 0) return WAIT_TIMEOUT;
 
     ENTER_CRITICAL();
     set_flags = eg->flags & flags;
@@ -179,20 +192,22 @@ hal_u8 event_group_wait_timeout(event_group_t HAL_XDATA * eg, hal_u8 flags, hal_
     }
 
     /* 设置等待条件并进入等待态 */
-    task_table[current_task].wait_eg = eg;
-    task_table[current_task].wait_eg_flags = flags;
-    task_table[current_task].wait_eg_mode = wait_all;
-    task_table[current_task].state = TASK_WAITING;
-    task_table[current_task].delay_ticks = timeout_ticks;
+    task_table[self].wait_eg = eg;
+    task_table[self].wait_eg_flags = flags;
+    task_table[self].wait_eg_mode = wait_all;
+    task_table[self].state = TASK_WAITING;
+    task_table[self].delay_ticks = timeout_ticks;
     EXIT_CRITICAL();
 
-    scheduler();  /* 触发调度 */
+    task_yield();  /* 触发真实上下文切换 */
 
-    /* 检查是否超时 */
-    if (task_table[current_task].delay_ticks == 0 && task_table[current_task].wait_eg == eg) {
+    /* 临界区内检查是否超时 */
+    ENTER_CRITICAL();
+    if (task_table[self].delay_ticks == 0 && task_table[self].wait_eg == eg) {
         timeout = 1;
-        task_table[current_task].wait_eg = (event_group_t HAL_XDATA *)HAL_NULL;
+        task_table[self].wait_eg = (event_group_t HAL_XDATA *)HAL_NULL;
     }
+    EXIT_CRITICAL();
 
     return timeout ? WAIT_TIMEOUT : WAIT_OK;
 }
