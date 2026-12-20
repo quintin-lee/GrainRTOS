@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+
+jobs:
+  host-tests:
+    name: Host Unit Tests & Shell Checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check shell script syntax
+        run: bash -n scripts/*.sh
+
+      - name: Run host unit tests (default + ASAN/UBSAN)
+        env:
+          HOST_SANITIZE: "1"
+        run: bash scripts/run_host_tests.sh
+
+      - name: Run host unit tests (minimal IPC flags)
+        env:
+          HOST_TEST_FLAGS: "-DHOST_TEST -DHAL_USE_MUTEX=1 -DHAL_USE_SEMAPHORE=1 -DHAL_USE_EVENT=1 -DHAL_USE_QUEUE=1 -DHAL_USE_SOFTWARE_TIMER=1 -DHAL_USE_WAIT_QUEUE=0 -DHAL_USE_STATIC_TASK=0 -DHAL_USE_STACK_CANARY=0 -DHAL_TIME_SLICE=3"
+        run: bash scripts/run_host_tests.sh
+
+      - name: Run host unit tests (timer daemon mode + ASAN/UBSAN)
+        env:
+          HOST_SANITIZE: "1"
+          HOST_TEST_FLAGS: "-DHOST_TEST -DHAL_USE_MUTEX=1 -DHAL_USE_SEMAPHORE=1 -DHAL_USE_EVENT=1 -DHAL_USE_QUEUE=1 -DHAL_USE_SOFTWARE_TIMER=1 -DHAL_USE_TIMER_DAEMON=1 -DHAL_USE_STACK_CANARY=1 -DHAL_TIME_SLICE=3"
+        run: bash scripts/run_host_tests.sh
+
+  sdcc-8051:
+    name: SDCC 8051 Build & Size Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install SDCC
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends sdcc
+
+      - name: Build STC89C52RC and enforce Flash/XRAM budget
+        run: bash scripts/check_sdcc_size.sh
+
+  arm-stm32:
+    name: ARM Cortex-M3/M4F & Examples Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install arm-none-eabi-gcc
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi
+
+      - name: Build M3, M4F, and all examples with -Werror
+        run: bash scripts/check_stm32_build.sh
