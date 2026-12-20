@@ -282,6 +282,25 @@ hal_u8 mem_check_stack_canary(hal_u8 HAL_XDATA * stack, hal_size_t stack_size) {
     return 1;  /* 栈正常 */
 }
 
+hal_size_t mem_get_stack_high_water(hal_u8 HAL_XDATA * stack, hal_size_t stack_size) {
+    hal_size_t unused = 0;
+    if (stack == (hal_u8 HAL_XDATA *)HAL_NULL || stack_size == 0) {
+        return 0;
+    }
+#if defined(__SDCC) || defined(SDCC) || defined(__KEIL__) || defined(__C51__) || defined(__IAR__)
+    /* 8051 XDATA stack snapshot grows upward from stack[0] */
+    while (unused < stack_size && stack[stack_size - 1 - unused] == STACK_CANARY_VALUE) {
+        unused++;
+    }
+#else
+    /* Cortex-M / Host stack grows downward toward stack[0] */
+    while (unused < stack_size && stack[unused] == STACK_CANARY_VALUE) {
+        unused++;
+    }
+#endif
+    return unused;
+}
+
 #endif /* HAL_USE_STACK_CANARY */
 
 /** @} */

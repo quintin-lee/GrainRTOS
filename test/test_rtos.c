@@ -2940,6 +2940,7 @@ extern void test_mutex_multilock_chain_and_delete(void);
 #if HAL_USE_WAIT_QUEUE && HAL_USE_SEMAPHORE && HAL_USE_QUEUE && HAL_USE_MUTEX
 extern void test_wait_queue_and_null_guards(void);
 #endif
+extern void test_static_task_and_observability(void);
 
 // ============================================================
 // Main
@@ -3116,6 +3117,7 @@ int main(void) {
 #if HAL_USE_WAIT_QUEUE && HAL_USE_SEMAPHORE && HAL_USE_QUEUE && HAL_USE_MUTEX
     test_wait_queue_and_null_guards();
 #endif
+    test_static_task_and_observability();
 
     return test_finish();
 }

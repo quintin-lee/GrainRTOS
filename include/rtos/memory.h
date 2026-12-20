@@ -127,6 +127,15 @@ void mem_init_stack_canary(hal_u8 HAL_XDATA * stack, hal_size_t stack_size);
  */
 hal_u8 mem_check_stack_canary(hal_u8 HAL_XDATA * stack, hal_size_t stack_size);
 
+/**
+ * @brief 查询栈高水位（自栈未增长端起连续保持金丝雀值的剩余可用字节数）
+ *
+ * @param stack      栈内存基地址
+ * @param stack_size 栈大小（字节）
+ * @return 最少剩余可用字节数（0 表示已触底或疑似溢出）
+ */
+hal_size_t mem_get_stack_high_water(hal_u8 HAL_XDATA * stack, hal_size_t stack_size);
+
 #endif /* HAL_USE_STACK_CANARY */
 
 /** @} */

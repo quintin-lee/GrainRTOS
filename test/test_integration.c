@@ -720,3 +720,43 @@ void test_wait_queue_and_null_guards(void) {
     TEST_ASSERT(task_table[id_high].state == TASK_READY, "Mutex waiter woken immediately");
 }
 #endif
+
+/* --- Test 17: Static task creation, stack high-water mark & tick wrap macros --- */
+void test_static_task_and_observability(void) {
+    TEST_CASE("Test 17: Static Task / High-Water Mark / Tick Wrap");
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+    reset_state();
+
+#if HAL_USE_STATIC_TASK
+    static hal_u8 static_stack[64];
+    hal_size_t before = mem_available();
+    hal_task_id_t sid = task_create_static(dummy_task_a, HAL_PRIORITY_NORMAL, static_stack, sizeof(static_stack));
+    TEST_ASSERT(sid != HAL_TASK_ID_INVALID, "Static task created");
+    TEST_ASSERT(mem_available() == before, "Static task uses zero heap bytes");
+
+#if HAL_USE_STACK_CANARY
+    /* Simulated frame occupies top bytes; bottom bytes remain canary 0xA5 */
+    hal_size_t hwm = mem_get_stack_high_water(static_stack, sizeof(static_stack));
+    TEST_ASSERT(hwm > 0 && hwm < sizeof(static_stack), "Stack high-water mark in valid range");
+    static_stack[0] = 0x00;
+    TEST_ASSERT(mem_get_stack_high_water(static_stack, sizeof(static_stack)) == 0,
+                "Corrupted bottom reports 0 remaining");
+#endif
+
+    task_delete(sid);
+    TEST_ASSERT(mem_available() == before, "Deleting static task keeps heap intact");
+    TEST_ASSERT(task_create_static(dummy_task_a, HAL_PRIORITY_NORMAL, HAL_NULL, 64) == HAL_TASK_ID_INVALID,
+                "NULL static stack rejected");
+#endif
+
+    /* Wrap-around safe tick arithmetic */
+    hal_tick_count_t max_t = (hal_tick_count_t)(~((hal_tick_count_t)0));
+    TEST_ASSERT(HAL_TICKS_SINCE((hal_tick_count_t)4, (hal_tick_count_t)(max_t - 5)) == 10,
+                "HAL_TICKS_SINCE handles counter wrap-around");
+    TEST_ASSERT(HAL_TICK_BEFORE((hal_tick_count_t)(max_t - 5), (hal_tick_count_t)4) == 1,
+                "HAL_TICK_BEFORE handles wrap-around");
+    TEST_ASSERT(HAL_TICK_BEFORE((hal_tick_count_t)4, (hal_tick_count_t)(max_t - 5)) == 0,
+                "HAL_TICK_BEFORE false after wrap-around");
+}

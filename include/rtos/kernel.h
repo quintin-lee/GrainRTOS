@@ -145,6 +145,9 @@ typedef struct {
     hal_u8 HAL_XDATA * stack_base;   ///< 栈内存基地址（用于释放内存）
     hal_size_t stack_size;           ///< 栈内存大小（字节）
     task_func_t task_func;           ///< 任务入口函数指针
+#if HAL_USE_STATIC_TASK
+    hal_u8 is_static_stack;          ///< 1=静态栈（删除/复用时不调用 mem_free）
+#endif
 #if defined(HAL_USE_NEWLIB_REENT) && HAL_USE_NEWLIB_REENT
     struct _reent reent;             ///< 任务专属 newlib 重入状态（_impure_ptr）
 #endif
@@ -187,6 +190,20 @@ void kernel_init(void);
  * @note 该函数在临界区内执行，保证原子性
  */
 hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_size_t stack_size);
+
+#if HAL_USE_STATIC_TASK
+/**
+ * @brief 使用静态栈缓冲区创建任务（零动态内存分配，避免堆碎片）
+ *
+ * @param task_func   任务入口函数指针
+ * @param priority    任务优先级（数值越小优先级越高）
+ * @param stack_buf   调用方提供的静态栈缓冲区
+ * @param stack_size  栈缓冲区大小（字节，>= 16）
+ * @return 成功返回任务 ID，失败返回 HAL_TASK_ID_INVALID
+ */
+hal_task_id_t task_create_static(task_func_t task_func, hal_priority_t priority,
+                                 hal_u8 HAL_XDATA * stack_buf, hal_size_t stack_size);
+#endif
 
 /**
  * @brief 挂起指定任务

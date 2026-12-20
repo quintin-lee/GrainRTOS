@@ -60,6 +60,13 @@ void timer0_init(void);
  */
 void timer0_isr(void) HAL_INTERRUPT HAL_ISR_TIMER0;
 
+/** @brief 计算经过的 tick 数（对无符号计数器回绕安全） */
+#define HAL_TICKS_SINCE(now, start)  ((hal_tick_count_t)((hal_tick_count_t)(now) - (hal_tick_count_t)(start)))
+
+/** @brief 判断时间戳 a 是否早于 b（对无符号计数器回绕安全，差值须小于半周期） */
+#define HAL_TICK_BEFORE(a, b) \
+    ((hal_tick_count_t)((hal_tick_count_t)(a) - (hal_tick_count_t)(b)) > ((hal_tick_count_t)(~((hal_tick_count_t)0)) >> 1))
+
 /**
  * @brief 获取当前 tick 计数
  * 

@@ -105,6 +105,15 @@
 #endif
 #endif
 
+/** @brief Static stack task creation API (default: 0 on 8051 to save Flash/XRAM, 1 elsewhere) */
+#ifndef HAL_USE_STATIC_TASK
+#if defined(__SDCC) || defined(SDCC) || defined(__KEIL__) || defined(__C51__) || defined(__IAR__)
+#define HAL_USE_STATIC_TASK  0
+#else
+#define HAL_USE_STATIC_TASK  1
+#endif
+#endif
+
 /** @} */
 
 /**
