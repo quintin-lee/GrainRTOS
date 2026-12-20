@@ -18,7 +18,7 @@ hal_u8 HAL_XDATA memory_pool[HAL_MEM_POOL_SIZE];
 #if HAL_USE_MUTEX
 mutex_t HAL_XDATA shared_data_mutex;
 #endif
-static hal_u8 HAL_XDATA shared_counter = 0;
+static volatile hal_u8 HAL_XDATA shared_counter = 0;
 
 void task1_led_blink(void) {
     while (1) {
@@ -58,7 +58,7 @@ void task3_consumer(void) {
     }
 }
 
-void main() {
+void main(void) {
     kernel_init();
     mem_init(memory_pool, sizeof(memory_pool));
 #if HAL_USE_MUTEX
@@ -131,10 +131,12 @@ void task3_consumer(void) {
         if (mutex_take(&shared_data_mutex)) {
             local_count = shared_counter;
             mutex_give(&shared_data_mutex);
+            (void)local_count;
             // Output to GPIO port or UART
         }
 #else
         local_count = shared_counter;
+        (void)local_count;
         // Output to GPIO port or UART
 #endif
         task_delay(10);

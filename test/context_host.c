@@ -295,13 +295,8 @@ hal_bool host_test_verify_context_frame(hal_task_id_t task_id) {
         return HAL_FALSE;
     }
 
-    /* Check that R0-R7 are within valid range */
-    for (i = 0; i < 8; i++) {
-        if (sp[i] > 0xFF) {
-            return HAL_FALSE;
-        }
-    }
-
+    /* R0-R7 are stored as hal_u8 so every byte value (0x00..0xFF) is valid */
+    (void)i;
     return HAL_TRUE;
 }
 

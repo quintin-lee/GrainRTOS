@@ -10,7 +10,12 @@
 #if defined(__SDCC) || defined(SDCC)
 #include <8052.h>
 #else
+#if defined(STM32F407xx)
+#include "stm32f4xx_hal.h"
+#else
 #include "stm32f1xx_hal.h"
+#endif
+void SystemClock_Config(void);
 #endif
 #include "rtos.h"
 
@@ -96,6 +101,12 @@ int main(void) {
     __HAL_RCC_GPIOB_CLK_ENABLE();
     GPIO_InitStruct.Pin = GPIO_PIN_0;
     HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
+
+    __HAL_RCC_GPIOA_CLK_ENABLE();
+    GPIO_InitStruct.Pin = GPIO_PIN_0;
+    GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
+    GPIO_InitStruct.Pull = GPIO_PULLDOWN;
+    HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
 #endif
 
     kernel_init();

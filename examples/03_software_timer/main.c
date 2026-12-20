@@ -10,7 +10,12 @@
 #if defined(__SDCC) || defined(SDCC)
 #include <8052.h>
 #else
+#if defined(STM32F407xx)
+#include "stm32f4xx_hal.h"
+#else
 #include "stm32f1xx_hal.h"
+#endif
+void SystemClock_Config(void);
 #endif
 #include "rtos.h"
 
@@ -52,7 +57,6 @@ void task_monitor(void) {
 
     while (1) {
         // Monitor timer states
-        hal_u8 p_state = sw_timer_get_state(periodic_id);
         hal_u8 o_state = sw_timer_get_state(one_shot_id);
         
         // Restart one-shot timer if expired

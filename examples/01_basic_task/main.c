@@ -9,7 +9,12 @@
 #if defined(__SDCC) || defined(SDCC)
 #include <8052.h>
 #else
+#if defined(STM32F407xx)
+#include "stm32f4xx_hal.h"
+#else
 #include "stm32f1xx_hal.h"
+#endif
+void SystemClock_Config(void);
 #endif
 #include "rtos.h"
 

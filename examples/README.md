@@ -6,8 +6,7 @@ Each directory contains a standalone example demonstrating a specific GrainRTOS 
 
 1. Copy the example's `main.c` to `src/main.c` in the project root.
 2. Enable required modules in `include/hal/hal_config.h`.
-3. Update `platformio.ini` `build_src_filter` to include required source files.
-4. Build and flash: `pio run -e <your_board> --target upload`
+3. Build and flash: `pio run -e <your_board> --target upload`
 
 ## Examples
 
