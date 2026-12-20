@@ -340,6 +340,11 @@ void mutex_release_all_for_task(hal_task_id_t task_id);
 
 /** @brief 根据基础优先级与持有锁列表重新计算有效优先级 */
 void mutex_recalc_priority_for_task(hal_task_id_t task_id);
+
+#if HAL_USE_WAIT_QUEUE
+/** @brief 等待者优先级变化后同步更新其等待锁的继承优先级 */
+void mutex_on_waiter_priority_changed(hal_task_id_t task_id);
+#endif
 #endif
 
 #if HAL_USE_WAIT_QUEUE

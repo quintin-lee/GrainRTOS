@@ -356,6 +356,7 @@ void task_resume(hal_task_id_t task_id) {
             task_table[task_id].delay_ticks = 0;
             task_table[task_id].time_slice = HAL_TIME_SLICE;
             task_table[task_id].wait_eg = (event_group_t HAL_XDATA *)HAL_NULL;
+            task_table[task_id].wait_eg_flags = 0;
 #if HAL_USE_WAIT_QUEUE
             task_table[task_id].wait_obj = (void HAL_XDATA *)HAL_NULL;
             task_table[task_id].wait_obj_type = WAIT_OBJ_NONE;
@@ -493,10 +494,18 @@ hal_priority_t task_set_priority(hal_task_id_t task_id, hal_priority_t priority)
 #if HAL_USE_MUTEX
     task_table[task_id].base_priority = priority;
     mutex_recalc_priority_for_task(task_id);
+#if HAL_USE_WAIT_QUEUE
+    mutex_on_waiter_priority_changed(task_id);
+#endif
 #else
     task_table[task_id].priority = priority;
 #endif
     EXIT_CRITICAL();
+#if defined(STM32F103xB) || defined(STM32F407xx) || defined(__ARMCC_VERSION)
+    if (rtos_running) {
+        hal_context_switch();
+    }
+#endif
     return old_priority;
 }
 
@@ -704,9 +713,9 @@ hal_u8 kernel_wake_one(void HAL_XDATA * obj, hal_u8 type) {
     }
 
     if (best != HAL_TASK_ID_INVALID) {
+        /* 保留 delay_ticks 以便唤醒后资源被高优先级任务抢占时按剩余超时重试 */
         task_table[best].wait_obj = (void HAL_XDATA *)HAL_NULL;
         task_table[best].wait_obj_type = WAIT_OBJ_NONE;
-        task_table[best].delay_ticks = 0;
         task_table[best].state = TASK_READY;
         return 1;
     }

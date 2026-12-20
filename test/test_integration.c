@@ -634,12 +634,21 @@ void test_mutex_multilock_chain_and_delete(void) {
     TEST_ASSERT(task_table[id_mid].priority == HAL_PRIORITY_HIGH, "Chain boosts Mid to HIGH");
     TEST_ASSERT(task_table[id_low].priority == HAL_PRIORITY_HIGH, "Chain boosts Low to HIGH");
 
-    /* 3. task_delete() releases all held mutexes */
+    /* 3. task_delete() releases all held mutexes and clears phantom PI from deleted waiter */
     task_delete(id_mid);
     TEST_ASSERT(!mutex_is_locked(&m2), "m2 auto-released when owner deleted");
     TEST_ASSERT(mutex_get_owner(&m2) == HAL_TASK_ID_INVALID, "m2 owner cleared on delete");
+#if HAL_USE_WAIT_QUEUE
+    TEST_ASSERT(task_table[id_low].priority == HAL_PRIORITY_LOW, "Low drops back when deleted Mid leaves chain");
+#endif
 
     /* 4. mutex_give() triggers immediate yield when boosted task releases lock */
+    current_task = id_high;
+    task_table[id_high].state = TASK_RUNNING;
+    task_table[id_low].state = TASK_READY;
+    TEST_ASSERT(mutex_take(&m1) == 0, "High boosts Low via m1");
+    TEST_ASSERT(task_table[id_low].priority == HAL_PRIORITY_HIGH, "Low boosted to HIGH on m1");
+
     current_task = id_low;
     task_table[id_low].state = TASK_RUNNING;
     task_table[id_high].state = TASK_READY;
@@ -686,7 +695,7 @@ void test_wait_queue_and_null_guards(void) {
     task_table[id_prod].state = TASK_RUNNING;
     TEST_ASSERT(sem_give(&sem) == 1, "sem_give wakes highest waiter");
     TEST_ASSERT(task_table[id_high].state == TASK_READY, "HIGH task woken first");
-    TEST_ASSERT(task_table[id_high].delay_ticks == 0, "HIGH delay cleared");
+    TEST_ASSERT(task_table[id_high].delay_ticks == 10, "HIGH delay preserved for stolen-wakeup retry");
     TEST_ASSERT(task_table[id_high].wait_obj == HAL_NULL, "HIGH wait_obj cleared");
     TEST_ASSERT(task_table[id_low].state == TASK_WAITING, "LOW task remains waiting");
 

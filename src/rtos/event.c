@@ -57,6 +57,7 @@ void event_group_init(event_group_t HAL_XDATA * eg) {
 void event_group_set(event_group_t HAL_XDATA * eg, hal_u8 flags) {
     hal_u8 i;
     hal_u8 flags_to_clear = 0;
+    hal_u8 woke = 0;
 
     if (eg == (event_group_t HAL_XDATA *)HAL_NULL) return;
 
@@ -76,11 +77,20 @@ void event_group_set(event_group_t HAL_XDATA * eg, hal_u8 flags) {
                 task_table[i].delay_ticks = 0;
                 task_table[i].state = TASK_READY;
                 task_table[i].wait_eg = (event_group_t HAL_XDATA *)HAL_NULL;
+                woke = 1;
             }
         }
     }
     eg->flags &= ~flags_to_clear;
     EXIT_CRITICAL();
+
+#if defined(STM32F103xB) || defined(STM32F407xx) || defined(__ARMCC_VERSION)
+    if (woke && rtos_running) {
+        hal_context_switch();
+    }
+#else
+    (void)woke;
+#endif
 }
 
 /**
@@ -209,9 +219,10 @@ hal_u8 event_group_wait_timeout(event_group_t HAL_XDATA * eg, hal_u8 flags, hal_
 
     task_yield();  /* 触发真实上下文切换 */
 
-    /* 临界区内检查是否超时 */
+    /* 临界区内检查是否超时或被 suspend/resume 异常唤醒 */
     ENTER_CRITICAL();
-    if (task_table[self].delay_ticks == 0 && task_table[self].wait_eg == eg) {
+    if ((task_table[self].delay_ticks == 0 && task_table[self].wait_eg == eg) ||
+        task_table[self].wait_eg_flags == 0) {
         timeout = 1;
         task_table[self].wait_eg = (event_group_t HAL_XDATA *)HAL_NULL;
     }
