@@ -58,7 +58,11 @@ void timer0_init(void);
  * 
  * @note 该函数由硬件中断自动调用，使用 HAL_INTERRUPT 和 HAL_ISR_TIMER0 修饰
  */
+#if defined(__SDCC) || defined(SDCC)
 void timer0_isr(void) HAL_INTERRUPT HAL_ISR_TIMER0;
+#else
+void timer0_isr(void);
+#endif
 
 /** @brief 计算经过的 tick 数（对无符号计数器回绕安全） */
 #define HAL_TICKS_SINCE(now, start)  ((hal_tick_count_t)((hal_tick_count_t)(now) - (hal_tick_count_t)(start)))

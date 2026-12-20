@@ -498,8 +498,8 @@ void task_delay(hal_tick_t ticks) {
  * @note 调用后会立即切换到其他任务，当前任务保持就绪态（除非被挂起/删除）
  */
 void task_yield(void) {
-#if defined(__SDCC) || defined(SDCC)
-    hal_context_switch();   /* SDCC: 保存/切换/恢复一体化 */
+#if defined(__SDCC) || defined(SDCC) || defined(__KEIL__) || defined(__C51__) || defined(__IAR__)
+    hal_context_switch();   /* 8051: 保存/切换/恢复一体化（汇编入口） */
 #else
     hal_context_save();     /* 保存当前任务上下文 */
     hal_context_switch();   /* 切换到下一个任务 */
@@ -639,11 +639,19 @@ void start_rtos(void) {
     if (num_tasks == 0) return;
 
     /* 初始化系统 tick 定时器（使能抢占式中断） */
-#if defined(__SDCC) || defined(SDCC)
+#if defined(__SDCC) || defined(SDCC) || defined(__KEIL__) || defined(__C51__) || defined(__IAR__)
     /* 8051: 使用 Timer0 与 XDATA 备份栈 */
+#if defined(__SDCC) || defined(SDCC)
     extern void hal_sdcc_capture_stack_base(void);
-    extern void hal_start_first_task(void);
     hal_sdcc_capture_stack_base();
+#elif defined(__KEIL__) || defined(__C51__)
+    extern void hal_keil_capture_stack_base(void);
+    hal_keil_capture_stack_base();
+#else
+    extern void hal_iar_capture_stack_base(void);
+    hal_iar_capture_stack_base();
+#endif
+    extern void hal_start_first_task(void);
     timer0_init();
 #else
     /* STM32: 使用 SysTick 与 PendSV */
@@ -659,7 +667,7 @@ void start_rtos(void) {
     /* 复用 scheduler() 选择优先级最高的就绪任务作为首个运行任务 */
     scheduler();
 
-#if defined(__SDCC) || defined(SDCC)
+#if defined(__SDCC) || defined(SDCC) || defined(__KEIL__) || defined(__C51__) || defined(__IAR__)
     /* 8051: 将首任务栈帧载入 IDATA，弹出寄存器并跳转 */
     hal_start_first_task();
 #else

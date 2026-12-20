@@ -313,64 +313,28 @@ void hal_context_save(void) {
 **Keil 项目配置步骤:**
 
 1. 打开 Keil uVision
-2. 创建新项目，添加 `src/` 目录下的源文件
+2. 创建新项目，添加 `src/rtos/*.c`、`src/main.c`、`src/hal/context_keil_8051.c` 和 **`src/hal/port_keil_8051.a51`**（排除 SDCC/IAR/STM32 版本）
 3. 添加包含路径: `include/`, `include/rtos/`, `include/hal/`
 4. 在预处理器定义中添加 `__KEIL__` 或 `__C51__`
-5. 使用目标 MCU 的 Keil 链接器配置
-6. 确保包含 `src/hal/context_keil_8051.c` (而非 SDCC 版本)
-7. 在 C51 编译器设置中启用 `#pragma asm` 支持 (默认可能关闭)
+5. 保持所有任务与中断使用 **register bank 0**（不要写 `using 1..3`）
+6. **关键**：Keil C51 默认对局部变量做静态 overlay 分配；跨任务共用的辅助函数请标记 `reentrant`，或在 BL51/LX51 中配置 `OVERLAY (* ~ (task1, task2, ...))`
+7. 16 位栈指针已拆为端序无关的 `HAL_NEXT_XPTR_LO` / `HAL_NEXT_XPTR_HI`（兼容 Keil 大端整数）
+8. 注意：当前 Linux 验证环境未安装商业 Keil C51/A51，需在 Keil 工具链上完成最终汇编、链接 map 核对（无参函数大写符号名）与仿真验证
 
 ### IAR 8051 移植
 
-IAR Embedded Workbench for 8051 使用不同的内联汇编语法：
-
-```c
-// hal_iar_8051.h
-#define HAL_CODE        __code
-#define HAL_XDATA       __xdata
-#define HAL_IDATA       __idata
-#define HAL_DATA        __data
-#define HAL_BIT_TYPE    __bit
-#define HAL_INTERRUPT   __interrupt
-
-// 临界区使用 IAR intrinsic 函数
-#include <intrinsics.h>
-#define HAL_ENTER_CRITICAL()  __disable_interrupt()
-#define HAL_EXIT_CRITICAL()   __enable_interrupt()
-```
-
-**上下文切换实现 (`src/hal/context_iar_8051.c`):**
-
-IAR 使用 `#pragma asm` / `#pragma endasm` 进行内联汇编：
-
-```c
-void hal_context_save(void) {
-    #pragma asm
-        push acc
-        push b
-        push psw
-        push dpl
-        push dph
-        push ar0
-        push ar1
-        push ar2
-        push ar3
-        push ar4
-        push ar5
-        push ar6
-        push ar7
-    #pragma endasm
-}
-```
+IAR Embedded Workbench for 8051 使用独立的 A8051 汇编模块 `src/hal/port_iar_8051.s51` 与 C 运行时 `src/hal/context_iar_8051.c`（15 字节升序栈帧：2B PC + 13 个寄存器，不含 SDCC `_bp`）。
 
 **IAR 项目配置步骤:**
 
 1. 打开 IAR Embedded Workbench for 8051
-2. 创建新项目，添加 `src/` 目录下的源文件
+2. 创建新项目，添加 `src/rtos/*.c`、`src/main.c`、`src/hal/context_iar_8051.c` 和 **`src/hal/port_iar_8051.s51`**（排除 SDCC/Keil/STM32 版本）
 3. 添加包含路径: `include/`, `include/rtos/`, `include/hal/`
 4. 在预处理器定义中添加 `__IAR__`
-5. 使用目标 MCU 的 IAR 链接器脚本
-6. 确保包含 `src/hal/context_iar_8051.c` (而非 SDCC 版本)
+5. 选择 classic/near/tiny/small **2 字节 PC** 代码模型（若使用 banked/far 模型需将 `CONTEXT_FRAME_SIZE` 扩展为含 bank 字节）
+6. 保持所有任务与中断使用 **register bank 0**（不要写 `__using(1..3)`）
+7. 若多个任务共享辅助函数，请在 IAR 中启用 reentrant stack locals
+8. 注意：当前 Linux 验证环境未安装商业 IAR A8051，需在 IAR 工具链上完成最终汇编、链接与仿真验证
 
 ## 验证移植
 

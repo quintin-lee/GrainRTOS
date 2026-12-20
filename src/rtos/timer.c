@@ -64,16 +64,8 @@ void timer_process_ticks(void) {
 #endif
 }
 
-#if defined(__SDCC) || defined(SDCC)
-extern volatile hal_u8 HAL_DATA hal_idata_stack_base;
-extern volatile hal_u8 HAL_DATA hal_swap_sp;
-extern volatile hal_u8 HAL_DATA hal_next_len;
-extern volatile hal_u16 HAL_DATA hal_next_xptr;
-extern volatile hal_u8 HAL_DATA hal_in_idle_wait;
-extern volatile hal_u8 HAL_DATA hal_in_isr;
-extern void hal_sdcc_save_and_schedule(void);
-
-/* 8051 tick processing helper (called from naked timer0_isr) */
+#if defined(__SDCC) || defined(SDCC) || defined(__KEIL__) || defined(__C51__) || defined(__IAR__)
+/* 8051 tick processing helper (called from naked/assembly timer0_isr) */
 void timer0_tick_handler(void) {
     TH0 = HAL_TIMER0_HIGH();
     TL0 = HAL_TIMER0_LOW();
@@ -83,6 +75,16 @@ void timer0_tick_handler(void) {
 
     timer_process_ticks();
 }
+#endif
+
+#if defined(__SDCC) || defined(SDCC)
+extern volatile hal_u8 HAL_DATA hal_idata_stack_base;
+extern volatile hal_u8 HAL_DATA hal_swap_sp;
+extern volatile hal_u8 HAL_DATA hal_next_len;
+extern volatile hal_u16 HAL_DATA hal_next_xptr;
+extern volatile hal_u8 HAL_DATA hal_in_idle_wait;
+extern volatile hal_u8 HAL_DATA hal_in_isr;
+extern void hal_sdcc_save_and_schedule(void);
 
 /**
  * @brief 8051 Timer0 中断服务例程（naked，避免编译器破坏栈帧）
@@ -153,7 +155,9 @@ void timer0_isr(void) HAL_INTERRUPT HAL_ISR_TIMER0 __naked {
         reti
     __endasm;
 }
+#endif
 
+#if defined(__SDCC) || defined(SDCC) || defined(__KEIL__) || defined(__C51__) || defined(__IAR__)
 /**
  * @brief 初始化 Timer0
  * 

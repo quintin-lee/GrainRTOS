@@ -1,0 +1,244 @@
+; ============================================================
+; GrainRTOS Port for 8051 (IAR Embedded Workbench / A8051)
+; ============================================================
+; Real XDATA-backed stack-swapping context switch & Timer0 ISR.
+;
+; Stack frame layout (15 bytes, ascending on IDATA stack):
+;   [0]  PCL (task return/entry address low byte)
+;   [1]  PCH (task return/entry address high byte)
+;   [2]  ACC
+;   [3]  B
+;   [4]  PSW (forced bank 0)
+;   [5]  DPL
+;   [6]  DPH
+;   [7..14] R0..R7 (absolute DATA 0x00..0x07, register bank 0)
+;
+; IMPORTANT IAR 8051 requirements:
+;   1. Compile for classic/near/tiny/small code model (2-byte PC on LCALL/RET).
+;      Banked/far code models push a 3rd bank byte and require extending the
+;      initial frame in context_iar_8051.c.
+;   2. All tasks and ISRs MUST use register bank 0 (no __using(1..3)).
+;   3. Configure IAR XLINK/ILINK for reentrant stack locals if sharing helper
+;      functions across tasks.
+;   4. NOTE: Written without commercial IAR A8051 installed in this Linux
+;      environment; verify assemble/link/simulation on a real IAR toolchain.
+; ============================================================
+
+        NAME    port_iar_8051
+
+; --- Standard 8051 SFR / Bank 0 register addresses ---
+SP_REG  DEFINE  0x81
+DPL_REG DEFINE  0x82
+DPH_REG DEFINE  0x83
+IE_REG  DEFINE  0xA8
+EA_BIT  DEFINE  0xAF
+PSW_REG DEFINE  0xD0
+ACC_REG DEFINE  0xE0
+B_REG   DEFINE  0xF0
+
+AR0     DEFINE  0x00
+AR1     DEFINE  0x01
+AR2     DEFINE  0x02
+AR3     DEFINE  0x03
+AR4     DEFINE  0x04
+AR5     DEFINE  0x05
+AR6     DEFINE  0x06
+AR7     DEFINE  0x07
+
+; --- External C functions ---
+        EXTERN  hal_iar_save_and_schedule
+        EXTERN  hal_iar_prepare_first_task
+        EXTERN  timer0_tick_handler
+
+; --- External C globals (DATA space) ---
+        EXTERN  hal_idata_stack_base
+        EXTERN  hal_swap_sp
+        EXTERN  hal_next_len
+        EXTERN  hal_next_xptr_lo
+        EXTERN  hal_next_xptr_hi
+        EXTERN  hal_yield_ea
+        EXTERN  hal_in_idle_wait
+        EXTERN  hal_in_isr
+        EXTERN  rtos_running
+        EXTERN  num_tasks
+
+; --- Public entry points ---
+        PUBLIC  hal_context_switch
+        PUBLIC  hal_start_first_task
+        PUBLIC  timer0_isr
+
+; --- Timer0 interrupt vector (0x0B) ---
+; Remove or adjust if your startup file already defines INTVEC slot 0x0B.
+        COMMON  INTVEC:CODE:ROOT(0)
+        ORG     0x0B
+        LJMP    timer0_isr
+
+        RSEG    RCODE:CODE:NOROOT(0)
+
+; ============================================================
+; void hal_context_switch(void)
+; Cooperative task switch (call with EA=1 outside critical sections).
+; ============================================================
+hal_context_switch:
+        PUSH    ACC_REG
+        PUSH    B_REG
+        PUSH    PSW_REG
+        PUSH    DPL_REG
+        PUSH    DPH_REG
+        PUSH    AR0
+        PUSH    AR1
+        PUSH    AR2
+        PUSH    AR3
+        PUSH    AR4
+        PUSH    AR5
+        PUSH    AR6
+        PUSH    AR7
+        MOV     PSW_REG, #0x00
+
+        MOV     A, IE_REG
+        ANL     A, #0x80
+        MOV     hal_yield_ea, A
+        CLR     EA_BIT
+
+        MOV     hal_swap_sp, SP_REG
+        LCALL   hal_iar_save_and_schedule
+
+        MOV     A, hal_next_len
+        JZ      csw_no_copy
+        MOV     R7, A
+        MOV     R0, hal_idata_stack_base
+        MOV     DPL_REG, hal_next_xptr_lo
+        MOV     DPH_REG, hal_next_xptr_hi
+csw_copy_loop:
+        MOVX    A, @DPTR
+        MOV     @R0, A
+        INC     DPTR
+        INC     R0
+        DJNZ    R7, csw_copy_loop
+        DEC     R0
+        MOV     SP_REG, R0
+csw_no_copy:
+        MOV     A, hal_yield_ea
+        JZ      csw_skip_ea
+        SETB    EA_BIT
+csw_skip_ea:
+        POP     AR7
+        POP     AR6
+        POP     AR5
+        POP     AR4
+        POP     AR3
+        POP     AR2
+        POP     AR1
+        POP     AR0
+        POP     DPH_REG
+        POP     DPL_REG
+        POP     PSW_REG
+        POP     B_REG
+        POP     ACC_REG
+        RET
+
+; ============================================================
+; void hal_start_first_task(void)
+; Loads first ready task frame from XDATA into IDATA and jumps via RET.
+; ============================================================
+hal_start_first_task:
+        CLR     EA_BIT
+        LCALL   hal_iar_prepare_first_task
+
+        MOV     A, hal_next_len
+        JZ      sft_no_copy
+        MOV     R7, A
+        MOV     R0, hal_idata_stack_base
+        MOV     DPL_REG, hal_next_xptr_lo
+        MOV     DPH_REG, hal_next_xptr_hi
+sft_copy_loop:
+        MOVX    A, @DPTR
+        MOV     @R0, A
+        INC     DPTR
+        INC     R0
+        DJNZ    R7, sft_copy_loop
+        DEC     R0
+        MOV     SP_REG, R0
+sft_no_copy:
+        SETB    EA_BIT
+        POP     AR7
+        POP     AR6
+        POP     AR5
+        POP     AR4
+        POP     AR3
+        POP     AR2
+        POP     AR1
+        POP     AR0
+        POP     DPH_REG
+        POP     DPL_REG
+        POP     PSW_REG
+        POP     B_REG
+        POP     ACC_REG
+        RET
+
+; ============================================================
+; Timer0 ISR (preemptive tick & context switch)
+; ============================================================
+timer0_isr:
+        PUSH    ACC_REG
+        PUSH    B_REG
+        PUSH    PSW_REG
+        PUSH    DPL_REG
+        PUSH    DPH_REG
+        PUSH    AR0
+        PUSH    AR1
+        PUSH    AR2
+        PUSH    AR3
+        PUSH    AR4
+        PUSH    AR5
+        PUSH    AR6
+        PUSH    AR7
+        MOV     PSW_REG, #0x00
+
+        LCALL   timer0_tick_handler
+
+        MOV     A, rtos_running
+        JZ      t0_exit
+        MOV     A, hal_in_idle_wait
+        JNZ     t0_exit
+        MOV     A, num_tasks
+        CLR     C
+        SUBB    A, #0x02
+        JC      t0_exit
+
+        MOV     hal_swap_sp, SP_REG
+        MOV     hal_in_isr, #0x01
+        LCALL   hal_iar_save_and_schedule
+        MOV     hal_in_isr, #0x00
+
+        MOV     A, hal_next_len
+        JZ      t0_exit
+        MOV     R7, A
+        MOV     R0, hal_idata_stack_base
+        MOV     DPL_REG, hal_next_xptr_lo
+        MOV     DPH_REG, hal_next_xptr_hi
+t0_copy_loop:
+        MOVX    A, @DPTR
+        MOV     @R0, A
+        INC     DPTR
+        INC     R0
+        DJNZ    R7, t0_copy_loop
+        DEC     R0
+        MOV     SP_REG, R0
+t0_exit:
+        POP     AR7
+        POP     AR6
+        POP     AR5
+        POP     AR4
+        POP     AR3
+        POP     AR2
+        POP     AR1
+        POP     AR0
+        POP     DPH_REG
+        POP     DPL_REG
+        POP     PSW_REG
+        POP     B_REG
+        POP     ACC_REG
+        RETI
+
+        END
