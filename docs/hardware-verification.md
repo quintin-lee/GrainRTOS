@@ -6,10 +6,13 @@
 
 - **Host 单元测试（ASAN/UBSAN）**：`scripts/run_host_tests.sh`（默认、`WAIT_QUEUE=0/STATIC_TASK=0/STACK_CANARY=0`、`HAL_USE_TIMER_DAEMON=1`、`HAL_USE_ASSERT=1/HAL_USE_TASK_STATS=1`）。
 - **Host 耐久压测**：`scripts/run_soak_test.sh`（50,000 ticks、32-bit tick 回绕、PI 继承/恢复、IPC 读写、软件定时器 daemon 精确触发、1000 次堆分配释放零泄漏）。
-- **SDCC 8051 编译与体积门禁**：`scripts/check_sdcc_size.sh`（STC89C52RC，`6383 / 8192 B` Flash、`228 / 256 B` XRAM）。
+- **SDCC 8051 编译与体积门禁**：`scripts/check_sdcc_size.sh`（STC89C52RC，`8051_standard`: `6238 / 8192 B` Flash、`208 / 256 B` XRAM；`8051_stc89_prod` 纯静态量产配置: `2639 / 8192 B` Flash、`184 / 256 B` XRAM，含 3×48B 静态栈、真实 `WDT_CONTR` 与 `Idle Sleep`）。
 - **ARM Cortex-M3 / M4F & 6 个示例编译门禁**：`scripts/check_stm32_build.sh`（`arm-none-eabi-gcc -Os -Wall -Wextra -Werror`，启用 `BASEPRI=1`、`NEWLIB_REENT=1`、`TIMER_DAEMON=1`、`ASSERT/TASK_STATS/HARDFAULT_HOOK=1`）。
 - **Pulse 模拟器验证**：
-  - `stc89c52rc`（2M 周期）：验证多任务切换与 Timer0 tick。
+  - `stc89c52rc`（`8051_stc89_prod`）：
+    - 正常运行（2M 周期）：3 个静态任务（48B 栈）+ `WDT_CONTR`（`0x25`）三任务心跳聚合喂狗 + `Idle Sleep`，无复位且 1:2:3 延时比例准确（`P1=0x6C`, `P2=0x36`, `P3=0x24`, `P0=0x24`）。
+    - WDT 故障注入（100k 周期）：单任务停止心跳死循环后触发真实硬件看门狗复位，重启后 `hal_wdt_was_reset()` 命中（`WDT_CONTR=0x80`）。
+    - 高优先级中断嵌套压测（1.5M 周期，`PT1=1` Timer1 抢占低优先级 Timer0 切栈）：`timer0_isr` 切栈期关中断 + `setb ea; reti` 原子退出，3 个任务栈金丝雀全完好（`P3=0xF0`）。
   - `stm32f103c8t6`（`BASEPRI=1`、`WAIT_QUEUE=1`、`STATIC_TASK=1`、`TIMER_DAEMON=1`）：验证最高优先级启动与定时器 daemon 延迟分发。
 
 ## 2. 待执行真机验证（量产前必须完成）

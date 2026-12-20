@@ -26,6 +26,8 @@
 
 #include "hal/hal.h"
 
+#if HAL_USE_MEMORY
+
 /**
  * @struct mem_block_t
  * @brief 内存块头部结构
@@ -92,6 +94,8 @@ void mem_free(hal_ptr_t ptr);
 hal_size_t mem_available(void);
 
 /** @} */
+
+#endif /* HAL_USE_MEMORY */
 
 /**
  * @defgroup stack_canary 栈溢出检测

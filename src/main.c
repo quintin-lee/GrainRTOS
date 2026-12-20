@@ -14,7 +14,32 @@
 
 #define APP_STACK_SIZE HAL_STACK_SIZE
 
+#if HAL_USE_MEMORY
 hal_u8 HAL_XDATA memory_pool[HAL_MEM_POOL_SIZE];
+#elif HAL_USE_STATIC_TASK
+static hal_u8 HAL_XDATA task1_stack[APP_STACK_SIZE];
+static hal_u8 HAL_XDATA task2_stack[APP_STACK_SIZE];
+static hal_u8 HAL_XDATA task3_stack[APP_STACK_SIZE];
+#endif
+
+#if HAL_USE_WDT
+#define HB_TASK1  0x01U
+#define HB_TASK2  0x02U
+#define HB_TASK3  0x04U
+#define HB_ALL    (HB_TASK1 | HB_TASK2 | HB_TASK3)
+static volatile hal_u8 HAL_DATA hb_mask = 0;
+
+static void app_heartbeat(hal_u8 bit) {
+    ENTER_CRITICAL();
+    hb_mask |= bit;
+    if (hb_mask == HB_ALL) {
+        hb_mask = 0;
+        hal_wdt_feed();
+    }
+    EXIT_CRITICAL();
+}
+#endif
+
 #if HAL_USE_MUTEX
 mutex_t HAL_XDATA shared_data_mutex;
 #endif
@@ -23,6 +48,9 @@ static volatile hal_u8 HAL_XDATA shared_counter = 0;
 void task1_led_blink(void) {
     while (1) {
         P1 ^= 0x01;
+#if HAL_USE_WDT
+        app_heartbeat(HB_TASK1);
+#endif
         task_delay(50);
     }
 }
@@ -36,6 +64,9 @@ void task2_producer(void) {
         }
 #else
         shared_counter++;
+#endif
+#if HAL_USE_WDT
+        app_heartbeat(HB_TASK2);
 #endif
         task_delay(100);
     }
@@ -54,20 +85,34 @@ void task3_consumer(void) {
         local_count = shared_counter;
         P2 = local_count;
 #endif
+#if HAL_USE_WDT
+        app_heartbeat(HB_TASK3);
+#endif
         task_delay(10);
     }
 }
 
 void main(void) {
+#if HAL_USE_WDT
+    hal_wdt_init();
+#endif
     kernel_init();
+#if HAL_USE_MEMORY
     mem_init(memory_pool, sizeof(memory_pool));
+#endif
 #if HAL_USE_MUTEX
     mutex_init(&shared_data_mutex);
 #endif
 
+#if HAL_USE_MEMORY
     task_create(task1_led_blink, HAL_PRIORITY_HIGH, APP_STACK_SIZE);
     task_create(task2_producer, HAL_PRIORITY_NORMAL, APP_STACK_SIZE);
     task_create(task3_consumer, HAL_PRIORITY_LOW, APP_STACK_SIZE);
+#else
+    task_create_static(task1_led_blink, HAL_PRIORITY_HIGH, task1_stack, APP_STACK_SIZE);
+    task_create_static(task2_producer, HAL_PRIORITY_NORMAL, task2_stack, APP_STACK_SIZE);
+    task_create_static(task3_consumer, HAL_PRIORITY_LOW, task3_stack, APP_STACK_SIZE);
+#endif
 
     start_rtos();
     while (1);

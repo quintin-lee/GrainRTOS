@@ -192,6 +192,7 @@ Comparing: 8051_minimal vs 8051_full
 
 | 预设 | 任务数 | 内存池 | 栈大小 | Tick | 功能 | 适用场景 |
 |------|--------|--------|--------|------|------|----------|
+| stc89_prod | 3 | 0B (纯静态) | 48B | 50Hz | +WDT/IdleSleep | STC89C52RC 量产精简 |
 | minimal | 4 | 64B | 32B | 100Hz | 核心 | 资源极度受限 |
 | standard | 4 | 64B | 32B | 100Hz | +Mutex | 一般应用 |
 | ipc | 8 | 128B | 32B | 500Hz | +Queue/Event/Sem/Mutex | 多任务协作 |
@@ -228,6 +229,8 @@ HAL_USE_MUTEX=1
 HAL_USE_SOFTWARE_TIMER=0
 HAL_USE_IDLE_SLEEP=0
 HAL_USE_WDT=0
+HAL_USE_MEMORY=1
+HAL_USE_TASK_CONTROL=1
 HAL_USE_STACK_CANARY=0
 
 # 调度配置

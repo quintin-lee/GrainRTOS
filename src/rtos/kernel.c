@@ -98,10 +98,14 @@ void kernel_init(void) {
         task_table[i].wait_mtx = (mutex_t HAL_XDATA *)HAL_NULL;
 #endif
         task_table[i].delay_ticks = 0;
+#if HAL_TIME_SLICE > 0
         task_table[i].time_slice = HAL_TIME_SLICE;
+#endif
+#if HAL_USE_EVENT
         task_table[i].wait_eg = (event_group_t HAL_XDATA *)HAL_NULL;
         task_table[i].wait_eg_flags = 0;
         task_table[i].wait_eg_mode = EVENT_WAIT_ANY;
+#endif
 #if HAL_USE_WAIT_QUEUE
         task_table[i].wait_obj = (void HAL_XDATA *)HAL_NULL;
         task_table[i].wait_obj_type = WAIT_OBJ_NONE;
@@ -110,7 +114,7 @@ void kernel_init(void) {
         task_table[i].stack_base = (hal_u8 HAL_XDATA *)HAL_NULL;
         task_table[i].stack_size = 0;
         task_table[i].task_func = (task_func_t)HAL_NULL;
-#if HAL_USE_STATIC_TASK
+#if HAL_USE_STATIC_TASK && HAL_USE_MEMORY
         task_table[i].is_static_stack = 0;
 #endif
 #if HAL_USE_TASK_STATS
@@ -152,8 +156,11 @@ void kernel_init(void) {
  */
 #if HAL_USE_STATIC_TASK
 static hal_task_id_t task_init_slot(hal_u8 i, task_func_t task_func, hal_priority_t priority,
-                                    hal_u8 HAL_XDATA * stack, hal_size_t stack_size,
-                                    hal_u8 is_static) {
+                                    hal_u8 HAL_XDATA * stack, hal_size_t stack_size
+#if HAL_USE_MEMORY
+                                    , hal_u8 is_static
+#endif
+                                    ) {
 #if HAL_USE_STACK_CANARY
     mem_init_stack_canary(stack, stack_size);
 #endif
@@ -178,16 +185,22 @@ static hal_task_id_t task_init_slot(hal_u8 i, task_func_t task_func, hal_priorit
     task_table[i].wait_mtx = (mutex_t HAL_XDATA *)HAL_NULL;
 #endif
     task_table[i].delay_ticks = 0;
+#if HAL_TIME_SLICE > 0
     task_table[i].time_slice = HAL_TIME_SLICE;
+#endif
+#if HAL_USE_EVENT
     task_table[i].wait_eg = (event_group_t HAL_XDATA *)HAL_NULL;
     task_table[i].wait_eg_flags = 0;
     task_table[i].wait_eg_mode = EVENT_WAIT_ANY;
+#endif
 #if HAL_USE_WAIT_QUEUE
     task_table[i].wait_obj = (void HAL_XDATA *)HAL_NULL;
     task_table[i].wait_obj_type = WAIT_OBJ_NONE;
 #endif
     task_table[i].task_func = task_func;
+#if HAL_USE_MEMORY
     task_table[i].is_static_stack = is_static;
+#endif
 #if HAL_USE_TASK_STATS
     task_table[i].switch_count = 0;
 #endif
@@ -198,6 +211,7 @@ static hal_task_id_t task_init_slot(hal_u8 i, task_func_t task_func, hal_priorit
     return i;
 }
 
+#if HAL_USE_MEMORY
 hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_size_t stack_size) {
     hal_u8 i;
     hal_u8 HAL_XDATA * stack;
@@ -232,6 +246,7 @@ hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_si
     EXIT_CRITICAL();
     return i;
 }
+#endif
 
 hal_task_id_t task_create_static(task_func_t task_func, hal_priority_t priority,
                                  hal_u8 HAL_XDATA * stack_buf, hal_size_t stack_size) {
@@ -253,6 +268,7 @@ hal_task_id_t task_create_static(task_func_t task_func, hal_priority_t priority,
         EXIT_CRITICAL();
         return HAL_TASK_ID_INVALID;
     }
+#if HAL_USE_MEMORY
     if (task_table[i].stack_base != (hal_u8 HAL_XDATA *)HAL_NULL) {
         if (!task_table[i].is_static_stack) {
             mem_free(task_table[i].stack_base);
@@ -261,6 +277,9 @@ hal_task_id_t task_create_static(task_func_t task_func, hal_priority_t priority,
         task_table[i].is_static_stack = 0;
     }
     task_init_slot(i, task_func, priority, stack_buf, stack_size, 1);
+#else
+    task_init_slot(i, task_func, priority, stack_buf, stack_size);
+#endif
     EXIT_CRITICAL();
     return i;
 }
@@ -328,10 +347,14 @@ hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_si
     task_table[i].wait_mtx = (mutex_t HAL_XDATA *)HAL_NULL;
 #endif
     task_table[i].delay_ticks = 0;
+#if HAL_TIME_SLICE > 0
     task_table[i].time_slice = HAL_TIME_SLICE;
+#endif
+#if HAL_USE_EVENT
     task_table[i].wait_eg = (event_group_t HAL_XDATA *)HAL_NULL;
     task_table[i].wait_eg_flags = 0;
     task_table[i].wait_eg_mode = EVENT_WAIT_ANY;
+#endif
 #if HAL_USE_WAIT_QUEUE
     task_table[i].wait_obj = (void HAL_XDATA *)HAL_NULL;
     task_table[i].wait_obj_type = WAIT_OBJ_NONE;
@@ -350,6 +373,7 @@ hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_si
 }
 #endif
 
+#if HAL_USE_TASK_CONTROL
 /**
  * @brief 挂起任务
  * 
@@ -404,9 +428,13 @@ void task_resume(hal_task_id_t task_id) {
         if (task_table[task_id].state == TASK_SUSPENDED) {
             task_table[task_id].state = TASK_READY;
             task_table[task_id].delay_ticks = 0;
+#if HAL_TIME_SLICE > 0
             task_table[task_id].time_slice = HAL_TIME_SLICE;
+#endif
+#if HAL_USE_EVENT
             task_table[task_id].wait_eg = (event_group_t HAL_XDATA *)HAL_NULL;
             task_table[task_id].wait_eg_flags = 0;
+#endif
 #if HAL_USE_WAIT_QUEUE
             task_table[task_id].wait_obj = (void HAL_XDATA *)HAL_NULL;
             task_table[task_id].wait_obj_type = WAIT_OBJ_NONE;
@@ -445,6 +473,7 @@ void task_delete(hal_task_id_t task_id) {
         if (task_id == current_task && rtos_running) {
             need_yield = 1;
         } else if (task_table[task_id].stack_base != (hal_u8 HAL_XDATA *)HAL_NULL) {
+#if HAL_USE_MEMORY
 #if HAL_USE_STATIC_TASK
             if (!task_table[task_id].is_static_stack) {
                 mem_free(task_table[task_id].stack_base);
@@ -453,6 +482,7 @@ void task_delete(hal_task_id_t task_id) {
 #else
             mem_free(task_table[task_id].stack_base);
 #endif
+#endif /* HAL_USE_MEMORY */
             task_table[task_id].stack_base = (hal_u8 HAL_XDATA *)HAL_NULL;
         }
 
@@ -461,7 +491,9 @@ void task_delete(hal_task_id_t task_id) {
         task_table[task_id].stack_ptr = (hal_u8 HAL_XDATA *)HAL_NULL;
         task_table[task_id].stack_size = 0;
         task_table[task_id].delay_ticks = 0;
+#if HAL_USE_EVENT
         task_table[task_id].wait_eg = (event_group_t HAL_XDATA *)HAL_NULL;
+#endif
 #if HAL_USE_WAIT_QUEUE
         task_table[task_id].wait_obj = (void HAL_XDATA *)HAL_NULL;
         task_table[task_id].wait_obj_type = WAIT_OBJ_NONE;
@@ -473,6 +505,7 @@ void task_delete(hal_task_id_t task_id) {
         task_yield();
     }
 }
+#endif /* HAL_USE_TASK_CONTROL */
 
 /**
  * @brief 延时当前任务
@@ -513,6 +546,9 @@ void task_delay(hal_tick_t ticks) {
  * @note 调用后会立即切换到其他任务，当前任务保持就绪态（除非被挂起/删除）
  */
 void task_yield(void) {
+    /* On 8051 hal_yield_ea is a single global, so yielding inside a critical
+     * section is forbidden. Catch violations immediately when asserts are on. */
+    HAL_ASSERT(hal_critical_depth == 0);
 #if defined(__SDCC) || defined(SDCC) || defined(__KEIL__) || defined(__C51__) || defined(__IAR__)
     hal_context_switch();   /* 8051: 保存/切换/恢复一体化（汇编入口） */
 #else
@@ -521,6 +557,7 @@ void task_yield(void) {
 #endif
 }
 
+#if HAL_USE_TASK_CONTROL
 /**
  * @brief 设置任务优先级
  * 
@@ -558,6 +595,7 @@ hal_priority_t task_set_priority(hal_task_id_t task_id, hal_priority_t priority)
 #endif
     return old_priority;
 }
+#endif /* HAL_USE_TASK_CONTROL */
 
 /**
  * @brief 调度器核心函数
@@ -582,7 +620,9 @@ void scheduler(void) {
     hal_task_id_t next_task = HAL_TASK_ID_INVALID;
     hal_u8 i;
     hal_u8 current_runnable;
+#if HAL_TIME_SLICE > 0
     hal_u8 can_rr;
+#endif
     hal_priority_t best_priority;
 
     if (num_tasks == 0) {
@@ -591,14 +631,16 @@ void scheduler(void) {
 
     current_runnable = (task_table[current_task].state == TASK_RUNNING) ? 1 : 0;
 
+#if HAL_TIME_SLICE > 0
     /* 递减当前任务时间片 */
-    if (current_runnable && HAL_TIME_SLICE > 0) {
+    if (current_runnable) {
         if (task_table[current_task].time_slice > 0) {
             task_table[current_task].time_slice--;
         }
     }
 
-    can_rr = (current_runnable && HAL_TIME_SLICE > 0 && task_table[current_task].time_slice == 0) ? 1 : 0;
+    can_rr = (current_runnable && task_table[current_task].time_slice == 0) ? 1 : 0;
+#endif
     best_priority = current_runnable ? task_table[current_task].priority : 0xFF;
 
     /* 全表扫描查找最高优先级就绪任务（同优先级按轮转顺序） */
@@ -610,8 +652,11 @@ void scheduler(void) {
 
         if (next_task == HAL_TASK_ID_INVALID) {
             if (!current_runnable ||
-                task_table[candidate].priority < best_priority ||
-                (can_rr && task_table[candidate].priority == best_priority)) {
+                task_table[candidate].priority < best_priority
+#if HAL_TIME_SLICE > 0
+                || (can_rr && task_table[candidate].priority == best_priority)
+#endif
+            ) {
                 best_priority = task_table[candidate].priority;
                 next_task = candidate;
             }
@@ -628,7 +673,9 @@ void scheduler(void) {
             task_table[current_task].state = TASK_READY;
         }
         task_table[next_task].state = TASK_RUNNING;
+#if HAL_TIME_SLICE > 0
         task_table[next_task].time_slice = HAL_TIME_SLICE;  /* 重置时间片 */
+#endif
         current_task = next_task;
 #if HAL_USE_TASK_STATS
         task_table[next_task].switch_count++;
@@ -749,6 +796,7 @@ void start_rtos(void) {
 }
 #endif
 
+#if HAL_USE_TASK_CONTROL
 /**
  * @brief 获取任务状态
  * 
@@ -777,6 +825,7 @@ hal_u8 get_task_state(hal_task_id_t task_id) {
 hal_u8 get_num_tasks(void) {
     return num_tasks;
 }
+#endif /* HAL_USE_TASK_CONTROL */
 
 #if HAL_USE_WAIT_QUEUE
 void kernel_wait_on(void HAL_XDATA * obj, hal_u8 type, hal_tick_t timeout_ticks) {

@@ -45,26 +45,37 @@ SRCS=(
     "$PROJECT_DIR/src/hal/context_sdcc_8051.c"
 )
 
-RELS=()
-echo "Building GrainRTOS for STC89C52RC with $(sdcc --version | head -n 1)..."
-for src in "${SRCS[@]}"; do
-    base="$(basename "$src" .c)"
-    rel="$BUILD_DIR/${base}.rel"
-    sdcc -c "${CFLAGS[@]}" -o "$rel" "$src"
-    RELS+=("$rel")
-done
+build_profile() {
+    local label="$1"
+    local max_flash="$2"
+    local max_xram="$3"
+    shift 3
+    local extra_flags=("$@")
+    local out_dir="$BUILD_DIR/$label"
+    mkdir -p "$out_dir"
 
-sdcc "${CFLAGS[@]}" -o "$BUILD_DIR/firmware.ihx" "${RELS[@]}"
+    local rels=()
+    echo "=== Building [$label] with $(sdcc --version | head -n 1) ==="
+    for src in "${SRCS[@]}"; do
+        local base rel
+        base="$(basename "$src" .c)"
+        rel="$out_dir/${base}.rel"
+        sdcc -c "${CFLAGS[@]}" "${extra_flags[@]}" -o "$rel" "$src"
+        rels+=("$rel")
+    done
 
-MEM_FILE="$BUILD_DIR/firmware.mem"
-if [ ! -f "$MEM_FILE" ]; then
-    echo "ERROR: memory report not generated: $MEM_FILE" >&2
-    exit 1
-fi
+    sdcc "${CFLAGS[@]}" "${extra_flags[@]}" -o "$out_dir/firmware.ihx" "${rels[@]}"
 
-cat "$MEM_FILE"
+    local mem_file="$out_dir/firmware.mem"
+    if [ ! -f "$mem_file" ]; then
+        echo "ERROR: memory report not generated: $mem_file" >&2
+        exit 1
+    fi
 
-read -r FLASH_USED XRAM_USED < <(python3 - "$MEM_FILE" <<'PY'
+    cat "$mem_file"
+
+    local flash_used xram_used
+    read -r flash_used xram_used < <(python3 - "$mem_file" <<'PY'
 import re, sys
 text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
 flash_m = re.search(r"ROM/EPROM/FLASH\s+0x[0-9a-fA-F]+\s+0x[0-9a-fA-F]+\s+(\d+)", text)
@@ -74,17 +85,40 @@ if not flash_m or not xram_m:
     sys.exit(1)
 print(flash_m.group(1), xram_m.group(1))
 PY
-)
+    )
 
-echo "Memory summary: Flash=${FLASH_USED}/${MAX_FLASH} B, XRAM=${XRAM_USED}/${MAX_XRAM} B"
+    echo "Memory summary [$label]: Flash=${flash_used}/${max_flash} B, XRAM=${xram_used}/${max_xram} B"
 
-if [ "$FLASH_USED" -gt "$MAX_FLASH" ]; then
-    echo "ERROR: Flash usage ${FLASH_USED} B exceeds budget ${MAX_FLASH} B" >&2
-    exit 1
-fi
-if [ "$XRAM_USED" -gt "$MAX_XRAM" ]; then
-    echo "ERROR: XRAM usage ${XRAM_USED} B exceeds budget ${MAX_XRAM} B" >&2
-    exit 1
-fi
+    if [ "$flash_used" -gt "$max_flash" ]; then
+        echo "ERROR: [$label] Flash usage ${flash_used} B exceeds budget ${max_flash} B" >&2
+        exit 1
+    fi
+    if [ "$xram_used" -gt "$max_xram" ]; then
+        echo "ERROR: [$label] XRAM usage ${xram_used} B exceeds budget ${max_xram} B" >&2
+        exit 1
+    fi
 
-echo "PASS: SDCC build within budget (Flash free: $((MAX_FLASH - FLASH_USED)) B, XRAM free: $((MAX_XRAM - XRAM_USED)) B)"
+    echo "PASS [$label]: within budget (Flash free: $((max_flash - flash_used)) B, XRAM free: $((max_xram - xram_used)) B)"
+}
+
+# 1. Default profile (8051_standard)
+build_profile "8051_standard" "$MAX_FLASH" "$MAX_XRAM"
+
+# 2. STC89C52RC standalone production profile (configs/8051_stc89_prod.conf)
+PROD_CONF="$PROJECT_DIR/configs/8051_stc89_prod.conf"
+PROD_MAX_FLASH="${SDCC_PROD_MAX_FLASH:-3584}"
+PROD_MAX_XRAM="${SDCC_PROD_MAX_XRAM:-224}"
+PROD_FLAGS=()
+while IFS='=' read -r key val; do
+    [[ "$key" =~ ^[[:space:]]*# ]] && continue
+    [[ -z "$key" ]] && continue
+    key="$(echo "$key" | tr -d '[:space:]')"
+    val="$(echo "$val" | tr -d '[:space:]')"
+    if [ "$key" = "HAL_FOSC" ]; then
+        PROD_FLAGS+=("-D${key}=${val}UL")
+    else
+        PROD_FLAGS+=("-D${key}=${val}")
+    fi
+done < "$PROD_CONF"
+
+build_profile "8051_stc89_prod" "$PROD_MAX_FLASH" "$PROD_MAX_XRAM" "${PROD_FLAGS[@]}"

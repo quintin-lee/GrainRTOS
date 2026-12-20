@@ -39,6 +39,7 @@ CONFIG_KEYS=(
     HAL_FOSC HAL_TICK_HZ HAL_MAX_TASKS HAL_MEM_POOL_SIZE HAL_STACK_SIZE
     HAL_USE_QUEUE HAL_USE_EVENT HAL_USE_SEMAPHORE HAL_USE_MUTEX
     HAL_USE_SOFTWARE_TIMER HAL_USE_IDLE_SLEEP HAL_USE_WDT
+    HAL_USE_MEMORY HAL_USE_TASK_CONTROL
     HAL_USE_STACK_CANARY HAL_USE_WAIT_QUEUE HAL_USE_STATIC_TASK
     HAL_USE_TIMER_DAEMON HAL_USE_ASSERT HAL_USE_TASK_STATS
     HAL_USE_HARDFAULT_HOOK HAL_TIME_SLICE
@@ -58,6 +59,8 @@ declare -A CONFIG_DEFAULTS=(
     ["HAL_USE_SOFTWARE_TIMER"]="0"
     ["HAL_USE_IDLE_SLEEP"]="0"
     ["HAL_USE_WDT"]="0"
+    ["HAL_USE_MEMORY"]="1"
+    ["HAL_USE_TASK_CONTROL"]="1"
     ["HAL_USE_STACK_CANARY"]="0"
     ["HAL_USE_WAIT_QUEUE"]="0"
     ["HAL_USE_STATIC_TASK"]="0"
@@ -82,6 +85,8 @@ declare -A PLATFORM_DEFAULTS_8051=(
     ["HAL_USE_SOFTWARE_TIMER"]="0"
     ["HAL_USE_IDLE_SLEEP"]="0"
     ["HAL_USE_WDT"]="0"
+    ["HAL_USE_MEMORY"]="1"
+    ["HAL_USE_TASK_CONTROL"]="1"
     ["HAL_USE_STACK_CANARY"]="0"
     ["HAL_USE_WAIT_QUEUE"]="0"
     ["HAL_USE_STATIC_TASK"]="0"
@@ -105,6 +110,8 @@ declare -A PLATFORM_DEFAULTS_STM32=(
     ["HAL_USE_SOFTWARE_TIMER"]="1"
     ["HAL_USE_IDLE_SLEEP"]="1"
     ["HAL_USE_WDT"]="0"
+    ["HAL_USE_MEMORY"]="1"
+    ["HAL_USE_TASK_CONTROL"]="1"
     ["HAL_USE_STACK_CANARY"]="0"
     ["HAL_USE_WAIT_QUEUE"]="1"
     ["HAL_USE_STATIC_TASK"]="1"
@@ -129,6 +136,8 @@ declare -A CONFIG_HELP=(
     ["HAL_USE_SOFTWARE_TIMER"]="Enable software timer support.\n\nTimers are processed in tick ISR.\nSupports ONE_SHOT and PERIODIC modes.\n\nFlash cost: ~0.7KB"
     ["HAL_USE_IDLE_SLEEP"]="Enable idle task to enter low-power mode\nwhen no tasks are ready.\n\nReduces power consumption during idle."
     ["HAL_USE_WDT"]="Enable watchdog timer support.\n\nCall hal_wdt_feed() periodically to\nprevent system reset."
+    ["HAL_USE_MEMORY"]="Enable dynamic heap memory allocator.\n\nSet to 0 with HAL_USE_STATIC_TASK=1 to\nomit memory.c heap code and use static stacks only."
+    ["HAL_USE_TASK_CONTROL"]="Enable optional task control APIs.\n\nsuspend/resume/delete/set_priority/get_task_state/get_num_tasks.\nSet to 0 for fixed resident tasks on 8KB MCUs."
     ["HAL_USE_STACK_CANARY"]="Enable stack overflow detection.\n\nFills task stack with 0xA5 pattern.\nUse mem_check_stack_canary() to verify.\n\nFlash cost: ~0.2KB"
     ["HAL_USE_WAIT_QUEUE"]="Enable event-driven IPC wait queues.\n\nAvoids busy polling on STM32/Host.\nDefault 0 on 8051 to save Flash/XRAM."
     ["HAL_USE_STATIC_TASK"]="Enable task_create_static() API.\n\nSupports caller-provided static stacks.\nDefault 0 on 8051 to save Flash/XRAM."
@@ -276,6 +285,16 @@ generate_header() {
 /** @brief Watchdog support (0=disabled, 1=enabled) */
 #ifndef HAL_USE_WDT
 #define HAL_USE_WDT        ${CONFIG_VALUES[HAL_USE_WDT]}
+#endif
+
+/** @brief Dynamic heap memory allocator (0=disabled / static stacks only, 1=enabled) */
+#ifndef HAL_USE_MEMORY
+#define HAL_USE_MEMORY  ${CONFIG_VALUES[HAL_USE_MEMORY]}
+#endif
+
+/** @brief Optional task control APIs: suspend/resume/delete/set_priority/get_* (0=omit, 1=enabled) */
+#ifndef HAL_USE_TASK_CONTROL
+#define HAL_USE_TASK_CONTROL  ${CONFIG_VALUES[HAL_USE_TASK_CONTROL]}
 #endif
 
 /** @brief Stack overflow detection (0=disabled, 1=enabled) */

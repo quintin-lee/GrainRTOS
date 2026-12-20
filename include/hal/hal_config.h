@@ -91,6 +91,16 @@
 #define HAL_USE_WDT        0
 #endif
 
+/** @brief Dynamic heap memory allocator (0=disabled / static stacks only, 1=enabled) */
+#ifndef HAL_USE_MEMORY
+#define HAL_USE_MEMORY  1
+#endif
+
+/** @brief Optional task control APIs: suspend/resume/delete/set_priority/get_* (0=omit, 1=enabled) */
+#ifndef HAL_USE_TASK_CONTROL
+#define HAL_USE_TASK_CONTROL  1
+#endif
+
 /** @brief Stack overflow detection (0=disabled, 1=enabled) */
 #ifndef HAL_USE_STACK_CANARY
 #define HAL_USE_STACK_CANARY  0

@@ -28,6 +28,8 @@
 
 #include "rtos/memory.h"
 
+#if HAL_USE_MEMORY
+
 #if defined(STM32F103xB) || defined(STM32F407xx) || defined(__ARMCC_VERSION) || defined(HOST_TEST)
 #include <stdint.h>
 #define HAL_MEM_ALIGN ((hal_size_t)(sizeof(hal_ptr_t) > 8U ? sizeof(hal_ptr_t) : 8U))
@@ -237,6 +239,8 @@ hal_size_t mem_available(void) {
     return available;
 }
 
+#endif /* HAL_USE_MEMORY */
+
 /**
  * @defgroup stack_canary_impl 栈溢出检测实现
  * @{
@@ -304,5 +308,9 @@ hal_size_t mem_get_stack_high_water(hal_u8 HAL_XDATA * stack, hal_size_t stack_s
 }
 
 #endif /* HAL_USE_STACK_CANARY */
+
+#if !HAL_USE_MEMORY && !HAL_USE_STACK_CANARY
+typedef int hal_memory_empty_tu_t;
+#endif
 
 /** @} */

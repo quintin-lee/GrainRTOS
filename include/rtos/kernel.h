@@ -18,6 +18,10 @@
 
 #include "hal/hal.h"
 
+#if !HAL_USE_MEMORY && !HAL_USE_STATIC_TASK
+#error "HAL_USE_STATIC_TASK must be 1 when HAL_USE_MEMORY is 0"
+#endif
+
 #if defined(HAL_USE_NEWLIB_REENT) && HAL_USE_NEWLIB_REENT
 #include <reent.h>
 #endif
@@ -73,6 +77,7 @@
  * @{
  */
 #define ENTER_IDLE()      hal_enter_idle()      ///< 进入空闲/低功耗模式
+#define INIT_WDT()        hal_wdt_init()        ///< 初始化看门狗
 #define FEED_WDT()        hal_wdt_feed()        ///< 喂看门狗，防止系统复位
 /** @} */
 
@@ -134,10 +139,14 @@ typedef struct {
     mutex_t HAL_XDATA * wait_mtx;    ///< 当前正在等待的互斥锁（用于链式优先级继承）
 #endif
     hal_tick_t delay_ticks;          ///< 剩余延时 ticks，为 0 时任务从等待态转为就绪态
+#if HAL_TIME_SLICE > 0
     hal_tick_t time_slice;           ///< 时间片轮转剩余 ticks，用于同级任务公平调度
+#endif
+#if HAL_USE_EVENT
     event_group_t HAL_XDATA * wait_eg;      ///< 等待的事件标志组指针（NULL 表示未等待事件）
     hal_u8 wait_eg_flags;            ///< 期望等待的事件标志掩码
     hal_u8 wait_eg_mode;             ///< 等待模式：EVENT_WAIT_ANY 或 EVENT_WAIT_ALL
+#endif
 #if HAL_USE_WAIT_QUEUE
     void HAL_XDATA * wait_obj;       ///< 等待中的 IPC 对象指针（NULL 表示未等待）
     hal_u8 wait_obj_type;            ///< 等待对象类型（见 @ref wait_obj_types）
@@ -146,7 +155,7 @@ typedef struct {
     hal_u8 HAL_XDATA * stack_base;   ///< 栈内存基地址（用于释放内存）
     hal_size_t stack_size;           ///< 栈内存大小（字节）
     task_func_t task_func;           ///< 任务入口函数指针
-#if HAL_USE_STATIC_TASK
+#if HAL_USE_STATIC_TASK && HAL_USE_MEMORY
     hal_u8 is_static_stack;          ///< 1=静态栈（删除/复用时不调用 mem_free）
 #endif
 #if defined(HAL_USE_NEWLIB_REENT) && HAL_USE_NEWLIB_REENT
@@ -202,7 +211,9 @@ void kernel_init(void);
  * 
  * @note 该函数在临界区内执行，保证原子性
  */
+#if HAL_USE_MEMORY
 hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_size_t stack_size);
+#endif
 
 #if HAL_USE_STATIC_TASK
 /**
@@ -218,6 +229,7 @@ hal_task_id_t task_create_static(task_func_t task_func, hal_priority_t priority,
                                  hal_u8 HAL_XDATA * stack_buf, hal_size_t stack_size);
 #endif
 
+#if HAL_USE_TASK_CONTROL
 /**
  * @brief 挂起指定任务
  * 
@@ -252,6 +264,7 @@ void task_resume(hal_task_id_t task_id);
  * @warning 删除任务后其栈内存将被释放，确保没有其他引用
  */
 void task_delete(hal_task_id_t task_id);
+#endif /* HAL_USE_TASK_CONTROL */
 
 /**
  * @brief 延时当前任务
@@ -280,6 +293,7 @@ void task_delay(hal_tick_t ticks);
  */
 void task_yield(void);
 
+#if HAL_USE_TASK_CONTROL
 /**
  * @brief 设置任务优先级
  * 
@@ -290,6 +304,7 @@ void task_yield(void);
  * @return 任务原来的优先级
  */
 hal_priority_t task_set_priority(hal_task_id_t task_id, hal_priority_t priority);
+#endif
 
 /**
  * @brief 调度器核心函数
@@ -331,6 +346,7 @@ void start_rtos(void);
  * @{
  */
 
+#if HAL_USE_TASK_CONTROL
 /**
  * @brief 获取任务当前状态
  * 
@@ -346,6 +362,7 @@ hal_u8 get_task_state(hal_task_id_t task_id);
  * @return 已创建的任务数量（包括已删除但未复用的槽位）
  */
 hal_u8 get_num_tasks(void);
+#endif
 
 #if HAL_USE_MUTEX
 /** @brief 释放指定任务持有的全部互斥锁（供 task_delete() 内部调用） */

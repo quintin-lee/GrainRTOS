@@ -24,6 +24,8 @@
 
 #include "kernel.h"
 
+#if HAL_USE_MUTEX
+
 /**
  * @struct mutex_s
  * @brief 互斥锁控制结构
@@ -104,6 +106,8 @@ hal_u8 mutex_is_locked(mutex_t HAL_XDATA * mtx);
  * @return 持有者任务 ID，如果未锁定则返回 HAL_TASK_ID_INVALID
  */
 hal_task_id_t mutex_get_owner(mutex_t HAL_XDATA * mtx);
+
+#endif /* HAL_USE_MUTEX */
 
 /** @} */
 

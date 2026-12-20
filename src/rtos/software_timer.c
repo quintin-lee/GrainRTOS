@@ -283,8 +283,11 @@ void sw_timer_process(void) {
             task_table[sw_timer_daemon_id].state = TASK_READY;
         }
 #else
-        if (task_table[sw_timer_daemon_id].delay_ticks == 0 &&
-            task_table[sw_timer_daemon_id].wait_eg == (event_group_t HAL_XDATA *)HAL_NULL) {
+        if (task_table[sw_timer_daemon_id].delay_ticks == 0
+#if HAL_USE_EVENT
+            && task_table[sw_timer_daemon_id].wait_eg == (event_group_t HAL_XDATA *)HAL_NULL
+#endif
+        ) {
             task_table[sw_timer_daemon_id].state = TASK_READY;
         }
 #endif
