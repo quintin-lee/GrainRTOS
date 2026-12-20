@@ -46,12 +46,12 @@ void event_group_init(event_group_t HAL_XDATA * eg);
 /**
  * @brief 设置事件标志
  * 
- * 将指定的标志位置 1。如果有任务在等待这些标志且条件满足，
- * 则唤醒该任务。
- * 
+ * 将指定标志位置 1。如果有任务在等待这些标志且条件满足，
+ * 则唤醒这些任务（广播语义，多个等待者共享同一命中位）。
+ *
  * @param eg     事件标志组指针
  * @param flags  要设置的标志位掩码
- * 
+ *
  * @note 可在中断服务例程中调用
  */
 void event_group_set(event_group_t HAL_XDATA * eg, hal_u8 flags);
@@ -99,8 +99,30 @@ hal_u8 event_group_wait(event_group_t HAL_XDATA * eg, hal_u8 flags, hal_u8 wait_
  * @param wait_all      等待模式：EVENT_WAIT_ANY 或 EVENT_WAIT_ALL
  * @param timeout_ticks 超时时间（tick 数）
  * @return WAIT_OK (HAL_OK)=事件满足, WAIT_TIMEOUT (HAL_TIMEOUT)=超时或参数无效
+ *
+ * @note 为兼容接口，不返回实际命中的标志位；需要命中位请使用
+ *       event_group_wait_timeout_ex()。成功后会自动清除已命中位。
  */
 hal_status_t event_group_wait_timeout(event_group_t HAL_XDATA * eg, hal_u8 flags, hal_u8 wait_all, hal_tick_t timeout_ticks);
+
+/**
+ * @brief 等待事件标志（带超时）并返回实际命中标志位
+ *
+ * 与 event_group_wait_timeout() 行为相同，但成功时将实际满足的标志位
+ * 写入 matched_flags。超时或参数无效时返回 WAIT_TIMEOUT，且 *matched_flags=0。
+ *
+ * @param eg            事件标志组指针
+ * @param flags         期望等待的标志位掩码
+ * @param wait_all      等待模式：EVENT_WAIT_ANY 或 EVENT_WAIT_ALL
+ * @param timeout_ticks 超时时间（tick 数）
+ * @param matched_flags 输出实际命中位；可为 NULL（不关心命中位时）
+ * @return WAIT_OK=事件满足, WAIT_TIMEOUT=超时或参数无效
+ *
+ * @note 事件组采用广播消费语义：event_group_set() 会同时唤醒所有条件
+ *       已满足的等待任务，它们可能收到同一命中位，但被消费的标志位只会
+ *       被统一清除一次。它不是单消费者队列，应用需自行协调共享事件。
+ */
+hal_status_t event_group_wait_timeout_ex(event_group_t HAL_XDATA * eg, hal_u8 flags, hal_u8 wait_all, hal_tick_t timeout_ticks, hal_u8 * matched_flags);
 
 /** @} */
 

@@ -178,19 +178,24 @@ hal_u8 event_group_wait(event_group_t HAL_XDATA * eg, hal_u8 flags, hal_u8 wait_
  * @param flags         期望等待的标志位掩码
  * @param wait_all      等待模式：EVENT_WAIT_ANY 或 EVENT_WAIT_ALL
  * @param timeout_ticks 超时时间（tick 数）
- * @return WAIT_OK=事件满足, WAIT_TIMEOUT=超时
- * 
+ * @param matched_flags 输出实际命中位，可为 NULL
+ * @return WAIT_OK=事件满足, WAIT_TIMEOUT=超时或参数无效
+ *
  * @par 超时处理:
- * - 设置 delay_ticks = timeout_ticks
- * - 超时后 wait_eg 仍指向 eg，delay_ticks 为 0
- * - 返回 WAIT_TIMEOUT
+ * - 成功：返回 WAIT_OK，清除命中标志并写入 *matched_flags
+ * - 超时：清除 wait_eg/wait_eg_flags 并返回 WAIT_TIMEOUT，*matched_flags=0
+ *
+ * @note event_group_set() 为广播语义，多个等待者可共享同一事件命中。
  */
-hal_status_t event_group_wait_timeout(event_group_t HAL_XDATA * eg, hal_u8 flags, hal_u8 wait_all, hal_tick_t timeout_ticks) {
+hal_status_t event_group_wait_timeout_ex(event_group_t HAL_XDATA * eg, hal_u8 flags, hal_u8 wait_all, hal_tick_t timeout_ticks, hal_u8 * matched_flags) {
     hal_u8 set_flags;
     hal_u8 satisfied;
     hal_u8 timeout = 0;
     hal_task_id_t self = current_task;
 
+    if (matched_flags != HAL_NULL) {
+        *matched_flags = 0;
+    }
     if (eg == (event_group_t HAL_XDATA *)HAL_NULL || flags == 0) return WAIT_TIMEOUT;
 
     ENTER_CRITICAL();
@@ -200,6 +205,9 @@ hal_status_t event_group_wait_timeout(event_group_t HAL_XDATA * eg, hal_u8 flags
 
     if (satisfied) {
         eg->flags &= ~set_flags;
+        if (matched_flags != HAL_NULL) {
+            *matched_flags = set_flags;
+        }
         EXIT_CRITICAL();
         return WAIT_OK;
     }
@@ -221,14 +229,27 @@ hal_status_t event_group_wait_timeout(event_group_t HAL_XDATA * eg, hal_u8 flags
 
     /* 临界区内检查是否超时或被 suspend/resume 异常唤醒 */
     ENTER_CRITICAL();
+    set_flags = task_table[self].wait_eg_flags;
     if ((task_table[self].delay_ticks == 0 && task_table[self].wait_eg == eg) ||
-        task_table[self].wait_eg_flags == 0) {
+        set_flags == 0) {
         timeout = 1;
         task_table[self].wait_eg = (event_group_t HAL_XDATA *)HAL_NULL;
+        task_table[self].wait_eg_flags = 0;
+    } else if (matched_flags != HAL_NULL) {
+        *matched_flags = set_flags;
     }
     EXIT_CRITICAL();
 
     return timeout ? WAIT_TIMEOUT : WAIT_OK;
+}
+
+/**
+ * @brief 等待事件标志（带超时，兼容接口）
+ *
+ * 不返回实际命中位；需要命中位时使用 event_group_wait_timeout_ex()。
+ */
+hal_status_t event_group_wait_timeout(event_group_t HAL_XDATA * eg, hal_u8 flags, hal_u8 wait_all, hal_tick_t timeout_ticks) {
+    return event_group_wait_timeout_ex(eg, flags, wait_all, timeout_ticks, (hal_u8 *)HAL_NULL);
 }
 
 #endif /* HAL_USE_EVENT */

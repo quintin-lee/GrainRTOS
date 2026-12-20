@@ -775,6 +775,91 @@ void test_event_wait_any_blocked(void) {
 }
 
 // ============================================================
+// Test: Event Group - Timeout extension reports matched flags
+// ============================================================
+void test_event_wait_timeout_ex_flags(void) {
+    TEST_CASE("Event Wait Timeout Ex Reports Matched Flags");
+
+    event_group_t HAL_XDATA eg;
+    event_group_init(&eg);
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+    hal_task_id_t id = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+    current_task = id;
+    task_table[id].state = TASK_RUNNING;
+
+    hal_u8 matched = 0xAA;
+
+    /* Immediate ANY satisfaction returns only matched requested bits. */
+    event_group_set(&eg, 0x05);
+    TEST_ASSERT(event_group_wait_timeout_ex(&eg, 0x03, EVENT_WAIT_ANY, 3, &matched) == WAIT_OK,
+                "Ex timeout returns WAIT_OK when event already satisfied");
+    TEST_ASSERT(matched == 0x01, "Ex timeout reports matched ANY flags");
+    TEST_ASSERT(eg.flags == 0x04, "Matched flag consumed, unrequested bit preserved");
+
+    /* Immediate ALL satisfaction reports all requested bits. */
+    event_group_set(&eg, 0x03);
+    matched = 0;
+    TEST_ASSERT(event_group_wait_timeout_ex(&eg, 0x07, EVENT_WAIT_ALL, 3, &matched) == WAIT_OK,
+                "Ex timeout ALL satisfied after setting missing flags");
+    TEST_ASSERT(matched == 0x07, "Ex timeout reports matched ALL flags");
+    TEST_ASSERT(eg.flags == 0x00, "ALL flags consumed");
+
+    /* Zero timeout on unsatisfied event returns timeout and clears output. */
+    matched = 0xAA;
+    TEST_ASSERT(event_group_wait_timeout_ex(&eg, 0x01, EVENT_WAIT_ANY, 0, &matched) == WAIT_TIMEOUT,
+                "Zero timeout fails when event not set");
+    TEST_ASSERT(matched == 0x00, "Timeout output flags cleared");
+
+    /* Invalid inputs return timeout, clear output, and NULL output is accepted. */
+    matched = 0xAA;
+    TEST_ASSERT(event_group_wait_timeout_ex(NULL, 0x01, EVENT_WAIT_ANY, 3, &matched) == WAIT_TIMEOUT,
+                "NULL event group fails");
+    TEST_ASSERT(matched == 0x00, "NULL event group clears output flags");
+    matched = 0xAA;
+    TEST_ASSERT(event_group_wait_timeout_ex(&eg, 0x00, EVENT_WAIT_ANY, 3, &matched) == WAIT_TIMEOUT,
+                "Zero requested flags fails");
+    TEST_ASSERT(matched == 0x00, "Zero requested flags clears output flags");
+
+    event_group_set(&eg, 0x01);
+    TEST_ASSERT(event_group_wait_timeout_ex(&eg, 0x01, EVENT_WAIT_ANY, 3, NULL) == WAIT_OK,
+                "NULL matched_flags pointer is optional");
+}
+
+// ============================================================
+// Test: Event Group - Broadcast/shared consumption semantics
+// ============================================================
+void test_event_broadcast_shared_flags(void) {
+    TEST_CASE("Event Group Broadcast Shares Matched Flags");
+
+    event_group_t HAL_XDATA eg;
+    event_group_init(&eg);
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+    hal_task_id_t id1 = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+    hal_task_id_t id2 = task_create(dummy_task_b, HAL_PRIORITY_NORMAL, 32);
+
+    task_table[id1].state = TASK_WAITING;
+    task_table[id1].wait_eg = &eg;
+    task_table[id1].wait_eg_flags = 0x01;
+    task_table[id1].wait_eg_mode = EVENT_WAIT_ANY;
+    task_table[id2].state = TASK_WAITING;
+    task_table[id2].wait_eg = &eg;
+    task_table[id2].wait_eg_flags = 0x01;
+    task_table[id2].wait_eg_mode = EVENT_WAIT_ANY;
+
+    /* Both waiters on the same bit are woken and receive the same match. */
+    event_group_set(&eg, 0x01);
+    TEST_ASSERT(task_table[id1].state == TASK_READY, "First waiter woken");
+    TEST_ASSERT(task_table[id2].state == TASK_READY, "Second waiter woken by broadcast");
+    TEST_ASSERT(task_table[id1].wait_eg_flags == 0x01, "First waiter gets matched bit");
+    TEST_ASSERT(task_table[id2].wait_eg_flags == 0x01, "Second waiter gets shared matched bit");
+    TEST_ASSERT(eg.flags == 0x00, "Shared flag cleared once after broadcast");
+}
+
+// ============================================================
 // Test: Queue - Basic send/receive
 // ============================================================
 void test_queue_basic(void) {
@@ -3103,6 +3188,8 @@ int main(void) {
     test_event_wait_any_immediate();
     test_event_wait_all_immediate();
     test_event_wait_any_blocked();
+    test_event_wait_timeout_ex_flags();
+    test_event_broadcast_shared_flags();
     test_event_individual_bits();
     test_event_wait_any_blocks();
     test_event_wait_all_blocks();
