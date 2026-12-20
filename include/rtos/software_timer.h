@@ -6,15 +6,20 @@
  * 支持单次触发和周期触发两种模式。
  * 
  * @par 工作原理:
- * 定时器在系统 tick 中断中被轮询检查，当剩余时间减到 0 时
- * 执行回调函数。回调在中断上下文中执行，应尽量简短。
+ * 定时器在系统 tick 中断中被轮询检查，当剩余时间减到 0 时触发。
+ * - HAL_USE_TIMER_DAEMON=0：回调直接在 tick ISR 中执行，应尽量简短，
+ *   禁止调用可能阻塞或依赖中断的 API。
+ * - HAL_USE_TIMER_DAEMON=1：回调由守护任务在任务上下文延迟分发，
+ *   不在 tick ISR 中执行。
  * 
  * @par 使用场景:
  * - 周期性任务（如传感器采样、LED 闪烁）
  * - 超时检测
  * - 延时执行
  * 
- * @warning 回调函数在中断上下文中执行，不应调用阻塞 API
+ * @warning 默认（非 daemon）模式下回调运行在中断上下文，不应调用阻塞 API；
+ *          启用 HAL_USE_TIMER_DAEMON 后回调在 daemon 任务上下文运行，但
+ *          仍应与共享数据做好临界区保护。
  */
 
 #ifndef SOFTWARE_TIMER_H
@@ -31,10 +36,12 @@
 #define HAL_TIMER_DAEMON_PRIORITY  HAL_PRIORITY_HIGH
 #endif
 
-/** @brief 软件定时器守护任务栈大小（字节） */
+/** @brief 软件定时器守护任务栈大小（字节）
+ *  @note 8051 端口需容纳 16B 上下文帧及 daemon 调用帧，默认 96B；
+ *        非 8051 平台默认 256B。 */
 #ifndef HAL_TIMER_DAEMON_STACK_SIZE
 #if defined(__SDCC) || defined(SDCC) || defined(__KEIL__) || defined(__C51__) || defined(__IAR__)
-#define HAL_TIMER_DAEMON_STACK_SIZE  32
+#define HAL_TIMER_DAEMON_STACK_SIZE  96
 #else
 #define HAL_TIMER_DAEMON_STACK_SIZE  256
 #endif
@@ -115,7 +122,8 @@ void sw_timer_start(hal_u8 timer_id);
 /**
  * @brief 停止定时器
  * 
- * 停止定时器倒计时（状态设为 TIMER_STATE_EXPIRED）。
+ * 停止定时器倒计时/分发（状态设为 TIMER_STATE_EXPIRED）。
+ * 启用 daemon 模式时会同时清除尚未执行的待分发回调计数。
  * 可通过 sw_timer_start() 重新装入 interval 并重启。
  * 
  * @param timer_id  定时器 ID

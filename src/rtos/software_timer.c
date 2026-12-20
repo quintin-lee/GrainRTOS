@@ -149,9 +149,10 @@ void sw_timer_stop(hal_u8 timer_id) {
     if (timer_id >= SOFTWARE_TIMER_MAX) return;
 
     hal_enter_critical();
-    if (timer_pool[timer_id].state == TIMER_STATE_RUNNING) {
+    if (timer_pool[timer_id].state != TIMER_STATE_UNUSED) {
         timer_pool[timer_id].state = TIMER_STATE_EXPIRED;
 #if HAL_USE_TIMER_DAEMON
+        /* 已到期但尚未分发的单次定时器也可能有 pending_count，需一并清除 */
         timer_pool[timer_id].pending_count = 0;
 #endif
     }
@@ -226,7 +227,8 @@ hal_tick_t sw_timer_get_remaining(hal_u8 timer_id) {
  * 4. 根据模式处理：PERIODIC 重装，ONE_SHOT 标记为 EXPIRED
  * 
  * @note 该函数由系统 tick ISR 调用
- * @warning 回调在中断上下文中执行，应保持简短
+ * @warning 非 daemon 模式下回调在中断上下文中执行，应保持简短且不可阻塞；
+ *          daemon 模式仅登记 pending_count，由守护任务在任务上下文分发
  */
 void sw_timer_process(void) {
     hal_u8 i;

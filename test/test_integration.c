@@ -1066,5 +1066,18 @@ void test_sw_timer_daemon_mode(void) {
     sim_ticks(3);
     sw_timer_stop(tid);
     TEST_ASSERT(sw_timer_dispatch_pending() == 0, "Stopped timer clears pending count");
+
+    /* A one-shot timer is already EXPIRED when its deferred callback is
+     * still pending; stopping it must clear that pending firing too. */
+    hal_u8 tid_one = sw_timer_create(1, TIMER_MODE_ONE_SHOT, daemon_test_cb);
+    TEST_ASSERT(tid_one != HAL_TASK_ID_INVALID, "One-shot timer created");
+    sim_ticks(1);
+    TEST_ASSERT(sw_timer_get_state(tid_one) == TIMER_STATE_EXPIRED,
+                "One-shot timer expires");
+    sw_timer_stop(tid_one);
+    TEST_ASSERT(sw_timer_dispatch_pending() == 0,
+                "Stopping EXPIRED timer clears pending count");
+    TEST_ASSERT(g_daemon_cb_count == 2,
+                "Stopped expired timer does not run callback");
 }
 #endif
