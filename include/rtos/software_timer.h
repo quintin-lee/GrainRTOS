@@ -25,6 +25,22 @@
 /** @brief 系统支持的最大软件定时器数量 */
 #define SOFTWARE_TIMER_MAX  4
 
+#if HAL_USE_TIMER_DAEMON
+/** @brief 软件定时器守护任务优先级（默认 HIGH） */
+#ifndef HAL_TIMER_DAEMON_PRIORITY
+#define HAL_TIMER_DAEMON_PRIORITY  HAL_PRIORITY_HIGH
+#endif
+
+/** @brief 软件定时器守护任务栈大小（字节） */
+#ifndef HAL_TIMER_DAEMON_STACK_SIZE
+#if defined(__SDCC) || defined(SDCC) || defined(__KEIL__) || defined(__C51__) || defined(__IAR__)
+#define HAL_TIMER_DAEMON_STACK_SIZE  32
+#else
+#define HAL_TIMER_DAEMON_STACK_SIZE  256
+#endif
+#endif
+#endif
+
 /** @brief 定时器回调函数类型，无参数无返回值 */
 typedef void (*timer_callback_t)(void);
 
@@ -54,6 +70,9 @@ typedef struct {
     hal_u8 mode;                   ///< 定时器模式（见 @ref timer_modes）
     hal_tick_t interval;           ///< 定时器间隔（tick 数）
     hal_tick_t remaining;          ///< 剩余 tick 数
+#if HAL_USE_TIMER_DAEMON
+    hal_u8 pending_count;          ///< 待由 daemon 任务执行的到期次数
+#endif
     timer_callback_t callback;     ///< 到期回调函数
 } software_timer_t;
 
@@ -138,6 +157,29 @@ hal_tick_t sw_timer_get_remaining(hal_u8 timer_id);
  * @warning 回调在中断上下文中执行，应保持简短
  */
 void sw_timer_process(void);
+
+#if HAL_USE_TIMER_DAEMON
+/**
+ * @brief 启动软件定时器守护任务（幂等，优先使用静态栈）
+ *
+ * @return 守护任务 ID，失败返回 HAL_TASK_ID_INVALID
+ */
+hal_task_id_t sw_timer_start_daemon(void);
+
+/**
+ * @brief 在任务上下文中分发当前所有待处理的定时器回调（单轮快照）
+ *
+ * @return 本轮实际执行的回调数量
+ */
+hal_u8 sw_timer_dispatch_pending(void);
+
+/**
+ * @brief 获取软件定时器守护任务 ID
+ *
+ * @return 守护任务 ID，未启动返回 HAL_TASK_ID_INVALID
+ */
+hal_task_id_t sw_timer_get_daemon_id(void);
+#endif
 
 /** @} */
 

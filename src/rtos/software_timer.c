@@ -23,8 +23,25 @@
 
 #if HAL_USE_SOFTWARE_TIMER
 
+#if HAL_USE_TIMER_DAEMON
+#include "rtos/kernel.h"
+#endif
+
 /** @brief 软件定时器池，存储所有定时器实例 */
 static software_timer_t HAL_XDATA timer_pool[SOFTWARE_TIMER_MAX];
+
+#if HAL_USE_TIMER_DAEMON
+static volatile hal_task_id_t sw_timer_daemon_id = HAL_TASK_ID_INVALID;
+static volatile hal_u8 sw_timer_pending_any = 0;
+
+#if HAL_USE_STATIC_TASK
+#if defined(__SDCC) || defined(SDCC) || defined(__KEIL__) || defined(__C51__) || defined(__IAR__)
+static hal_u8 HAL_XDATA sw_timer_daemon_stack[HAL_TIMER_DAEMON_STACK_SIZE];
+#else
+static hal_u8 __attribute__((aligned(8))) sw_timer_daemon_stack[HAL_TIMER_DAEMON_STACK_SIZE];
+#endif
+#endif
+#endif
 
 /**
  * @brief 初始化软件定时器模块
@@ -41,8 +58,15 @@ void sw_timer_init(void) {
         timer_pool[i].mode = TIMER_MODE_ONE_SHOT;
         timer_pool[i].interval = 0;
         timer_pool[i].remaining = 0;
+#if HAL_USE_TIMER_DAEMON
+        timer_pool[i].pending_count = 0;
+#endif
         timer_pool[i].callback = (timer_callback_t)HAL_NULL;
     }
+#if HAL_USE_TIMER_DAEMON
+    sw_timer_daemon_id = HAL_TASK_ID_INVALID;
+    sw_timer_pending_any = 0;
+#endif
 }
 
 /**
@@ -79,6 +103,9 @@ hal_u8 sw_timer_create(hal_tick_t interval, hal_u8 mode, timer_callback_t callba
             timer_pool[i].mode = mode;
             timer_pool[i].interval = interval;
             timer_pool[i].remaining = interval;
+#if HAL_USE_TIMER_DAEMON
+            timer_pool[i].pending_count = 0;
+#endif
             timer_pool[i].callback = callback;
             hal_exit_critical();
             return i;
@@ -124,6 +151,9 @@ void sw_timer_stop(hal_u8 timer_id) {
     hal_enter_critical();
     if (timer_pool[timer_id].state == TIMER_STATE_RUNNING) {
         timer_pool[timer_id].state = TIMER_STATE_EXPIRED;
+#if HAL_USE_TIMER_DAEMON
+        timer_pool[timer_id].pending_count = 0;
+#endif
     }
     hal_exit_critical();
 }
@@ -142,6 +172,9 @@ void sw_timer_delete(hal_u8 timer_id) {
 
     hal_enter_critical();
     timer_pool[timer_id].state = TIMER_STATE_UNUSED;
+#if HAL_USE_TIMER_DAEMON
+    timer_pool[timer_id].pending_count = 0;
+#endif
     timer_pool[timer_id].callback = (timer_callback_t)HAL_NULL;
     hal_exit_critical();
 }
@@ -197,6 +230,11 @@ hal_tick_t sw_timer_get_remaining(hal_u8 timer_id) {
  */
 void sw_timer_process(void) {
     hal_u8 i;
+#if HAL_USE_TIMER_DAEMON
+    hal_u8 woke = 0;
+
+    hal_enter_critical();
+#endif
 
     for (i = 0; i < SOFTWARE_TIMER_MAX; i++) {
         if (timer_pool[i].state == TIMER_STATE_RUNNING) {
@@ -205,6 +243,18 @@ void sw_timer_process(void) {
             }
 
             if (timer_pool[i].remaining == 0) {
+#if HAL_USE_TIMER_DAEMON
+                if (timer_pool[i].mode == TIMER_MODE_PERIODIC) {
+                    timer_pool[i].remaining = timer_pool[i].interval;
+                } else {
+                    timer_pool[i].state = TIMER_STATE_EXPIRED;
+                }
+                if (timer_pool[i].pending_count < 255) {
+                    timer_pool[i].pending_count++;
+                }
+                sw_timer_pending_any = 1;
+                woke = 1;
+#else
                 timer_callback_t cb = timer_pool[i].callback;
 
                 /* 先更新状态/重装，避免回调内 stop/delete 被覆盖 */
@@ -217,9 +267,115 @@ void sw_timer_process(void) {
                 if (cb != (timer_callback_t)HAL_NULL) {
                     cb();
                 }
+#endif
+            }
+        }
+    }
+
+#if HAL_USE_TIMER_DAEMON
+    if (woke && sw_timer_daemon_id != HAL_TASK_ID_INVALID &&
+        (hal_u32)sw_timer_daemon_id < (hal_u32)num_tasks &&
+        task_table[sw_timer_daemon_id].state == TASK_WAITING) {
+#if HAL_USE_WAIT_QUEUE
+        if (task_table[sw_timer_daemon_id].wait_obj == (void HAL_XDATA *)&sw_timer_pending_any &&
+            task_table[sw_timer_daemon_id].wait_obj_type == WAIT_OBJ_TIMER) {
+            kernel_wait_clear(sw_timer_daemon_id);
+            task_table[sw_timer_daemon_id].state = TASK_READY;
+        }
+#else
+        if (task_table[sw_timer_daemon_id].delay_ticks == 0 &&
+            task_table[sw_timer_daemon_id].wait_eg == (event_group_t HAL_XDATA *)HAL_NULL) {
+            task_table[sw_timer_daemon_id].state = TASK_READY;
+        }
+#endif
+    }
+    hal_exit_critical();
+#endif
+}
+
+#if HAL_USE_TIMER_DAEMON
+hal_u8 sw_timer_dispatch_pending(void) {
+    hal_u8 i;
+    hal_u8 dispatched = 0;
+    hal_u8 any_left = 0;
+
+    for (i = 0; i < SOFTWARE_TIMER_MAX; i++) {
+        timer_callback_t cb = (timer_callback_t)HAL_NULL;
+
+        hal_enter_critical();
+        if (timer_pool[i].pending_count > 0) {
+            timer_pool[i].pending_count--;
+            cb = timer_pool[i].callback;
+        }
+        hal_exit_critical();
+
+        if (cb != (timer_callback_t)HAL_NULL) {
+            cb();
+            dispatched++;
+        }
+    }
+
+    hal_enter_critical();
+    for (i = 0; i < SOFTWARE_TIMER_MAX; i++) {
+        if (timer_pool[i].pending_count > 0) {
+            any_left = 1;
+            break;
+        }
+    }
+    sw_timer_pending_any = any_left;
+    hal_exit_critical();
+
+    return dispatched;
+}
+
+static void sw_timer_daemon_task(void) {
+    while (1) {
+        if (!sw_timer_dispatch_pending()) {
+            hal_enter_critical();
+            if (!sw_timer_pending_any) {
+#if HAL_USE_WAIT_QUEUE
+                kernel_wait_on((void HAL_XDATA *)&sw_timer_pending_any, WAIT_OBJ_TIMER, 0);
+#else
+                task_table[current_task].delay_ticks = 0;
+                task_table[current_task].state = TASK_WAITING;
+#endif
+                hal_exit_critical();
+                task_yield();
+            } else {
+                hal_exit_critical();
             }
         }
     }
 }
+
+hal_task_id_t sw_timer_start_daemon(void) {
+    if (sw_timer_daemon_id != HAL_TASK_ID_INVALID &&
+        (hal_u32)sw_timer_daemon_id < (hal_u32)num_tasks &&
+        task_table[sw_timer_daemon_id].state != TASK_DELETED &&
+        task_table[sw_timer_daemon_id].task_func == sw_timer_daemon_task) {
+        return sw_timer_daemon_id;
+    }
+
+#if HAL_USE_STATIC_TASK
+    sw_timer_daemon_id = task_create_static(
+        sw_timer_daemon_task,
+        HAL_TIMER_DAEMON_PRIORITY,
+        sw_timer_daemon_stack,
+        HAL_TIMER_DAEMON_STACK_SIZE
+    );
+#else
+    sw_timer_daemon_id = task_create(
+        sw_timer_daemon_task,
+        HAL_TIMER_DAEMON_PRIORITY,
+        HAL_TIMER_DAEMON_STACK_SIZE
+    );
+#endif
+    return sw_timer_daemon_id;
+}
+
+hal_task_id_t sw_timer_get_daemon_id(void) {
+    return sw_timer_daemon_id;
+}
+#endif /* HAL_USE_TIMER_DAEMON */
 
 #endif /* HAL_USE_SOFTWARE_TIMER */

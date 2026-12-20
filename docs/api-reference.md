@@ -1019,6 +1019,7 @@ hal_u8 get_num_tasks(void);
 - `HAL_USE_BASEPRI`：STM32 使用 `basepri_max` 临界区模式（默认 `0` 兼容无 `__NVIC_PRIO_BITS` 环境）
 - `HAL_USE_NEWLIB_REENT`：STM32 启用每任务 `_impure_ptr` 重入状态切换（默认关闭）
 - `HAL_USE_CUSTOM_STACK_HOOK`：8051 栈溢出时调用外部 `hal_stack_overflow_hook()`（返回后仍原地 trap）
+- `HAL_USE_TIMER_DAEMON`：软件定时器回调延迟到独立 daemon 任务上下文执行（默认 `0`；启用后提供 `sw_timer_start_daemon()`、`sw_timer_dispatch_pending()`、`sw_timer_get_daemon_id()`）
 
 ### HAL 状态码
 

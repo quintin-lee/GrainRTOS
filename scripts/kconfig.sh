@@ -275,6 +275,11 @@ generate_header() {
 #endif
 #endif
 
+/** @brief Run software timer callbacks in a dedicated daemon task (0=ISR direct, 1=daemon task) */
+#ifndef HAL_USE_TIMER_DAEMON
+#define HAL_USE_TIMER_DAEMON  0
+#endif
+
 /** @} */
 
 /**

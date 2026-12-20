@@ -28,6 +28,10 @@
 #include "rtos/timer.h"
 #include "rtos/memory.h"
 
+#if HAL_USE_SOFTWARE_TIMER && HAL_USE_TIMER_DAEMON
+#include "rtos/software_timer.h"
+#endif
+
 #if defined(HAL_USE_NEWLIB_REENT) && HAL_USE_NEWLIB_REENT
 #include <string.h>
 #endif
@@ -647,6 +651,10 @@ void start_rtos(void) {
 #endif
 
     rtos_running = 1;
+
+#if HAL_USE_SOFTWARE_TIMER && HAL_USE_TIMER_DAEMON
+    (void)sw_timer_start_daemon();
+#endif
 
     /* 复用 scheduler() 选择优先级最高的就绪任务作为首个运行任务 */
     scheduler();

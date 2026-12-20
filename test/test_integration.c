@@ -845,3 +845,49 @@ void test_review_regression_guards(void) {
     TEST_ASSERT(task_table[id_ev].wait_eg_flags == 0, "task_resume clears wait_eg_flags");
 #endif
 }
+
+#if HAL_USE_SOFTWARE_TIMER && HAL_USE_TIMER_DAEMON
+static int g_daemon_cb_count = 0;
+static void daemon_test_cb(void) { g_daemon_cb_count++; }
+
+void test_sw_timer_daemon_mode(void) {
+    TEST_CASE("Test 19: Software Timer Daemon Mode");
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+    reset_state();
+    sw_timer_init();
+    g_daemon_cb_count = 0;
+
+    hal_size_t before = mem_available();
+    hal_task_id_t did = sw_timer_start_daemon();
+    TEST_ASSERT(did != HAL_TASK_ID_INVALID, "Daemon task created");
+    TEST_ASSERT(sw_timer_start_daemon() == did, "sw_timer_start_daemon is idempotent");
+#if HAL_USE_STATIC_TASK
+    TEST_ASSERT(mem_available() == before, "Daemon uses static stack (0 heap)");
+#endif
+
+    hal_u8 tid = sw_timer_create(3, TIMER_MODE_PERIODIC, daemon_test_cb);
+    TEST_ASSERT(tid != HAL_TASK_ID_INVALID, "Periodic timer created");
+
+    /* Simulate daemon waiting on WAIT_OBJ_TIMER */
+    current_task = did;
+    task_table[did].state = TASK_WAITING;
+    task_table[did].delay_ticks = 0;
+
+    /* 7 ticks => periodic(3) expires twice, must NOT invoke callback in tick ISR */
+    sim_ticks(7);
+    TEST_ASSERT(g_daemon_cb_count == 0, "Callback deferred out of tick ISR");
+
+    /* First dispatch drains 1 firing per slot; second drains queued firing */
+    TEST_ASSERT(sw_timer_dispatch_pending() == 1, "First dispatch runs 1 callback");
+    TEST_ASSERT(sw_timer_dispatch_pending() == 1, "Second dispatch runs queued callback");
+    TEST_ASSERT(sw_timer_dispatch_pending() == 0, "Queue empty after draining");
+    TEST_ASSERT(g_daemon_cb_count == 2, "Both deferred firings executed");
+
+    /* Stopping timer clears pending firings */
+    sim_ticks(3);
+    sw_timer_stop(tid);
+    TEST_ASSERT(sw_timer_dispatch_pending() == 0, "Stopped timer clears pending count");
+}
+#endif

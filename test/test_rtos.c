@@ -2942,6 +2942,9 @@ extern void test_wait_queue_and_null_guards(void);
 #endif
 extern void test_static_task_and_observability(void);
 extern void test_review_regression_guards(void);
+#if HAL_USE_SOFTWARE_TIMER && HAL_USE_TIMER_DAEMON
+extern void test_sw_timer_daemon_mode(void);
+#endif
 
 // ============================================================
 // Main
@@ -3120,6 +3123,9 @@ int main(void) {
 #endif
     test_static_task_and_observability();
     test_review_regression_guards();
+#if HAL_USE_SOFTWARE_TIMER && HAL_USE_TIMER_DAEMON
+    test_sw_timer_daemon_mode();
+#endif
 
     return test_finish();
 }

@@ -51,6 +51,7 @@
 #define WAIT_OBJ_QUEUE_TX 2
 #define WAIT_OBJ_QUEUE_RX 3
 #define WAIT_OBJ_MUTEX    4
+#define WAIT_OBJ_TIMER    5
 /** @} */
 #endif
 
