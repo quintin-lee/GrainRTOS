@@ -24,7 +24,7 @@ FLAGS=(
     -I"$PROJECT_DIR/include/rtos"
     -I"$PROJECT_DIR/include/hal"
     -I"$PROJECT_DIR/test"
-    -Wall -Wextra -Werror
+    -Wall -Wextra -Werror -Werror=trampolines
     -O2
 )
 

@@ -52,6 +52,30 @@ extern void host_test_reset(void);
 hal_u8 test_memory_pool[1024];
 static hal_u8 queue_buffer[16];
 
+#if HAL_USE_SOFTWARE_TIMER
+static int g_sw_cb_count = 0;
+static int g_sw_cb_a = 0;
+static int g_sw_cb_b = 0;
+static int g_sw_cb_c = 0;
+static hal_u8 g_sw_self_id = 0;
+
+static void sw_cb_noop(void) {}
+static void sw_cb_inc(void) { g_sw_cb_count++; }
+static void sw_cb_inc_a(void) { g_sw_cb_a++; }
+static void sw_cb_inc_b(void) { g_sw_cb_b++; }
+static void sw_cb_inc_c(void) { g_sw_cb_c++; }
+static void sw_cb_self_stop(void) {
+    g_sw_cb_count++;
+    sw_timer_stop(g_sw_self_id);
+}
+static void sw_cb_self_stop_at_3(void) {
+    g_sw_cb_count++;
+    if (g_sw_cb_count >= 3) {
+        sw_timer_stop(g_sw_self_id);
+    }
+}
+#endif
+
 // ============================================================
 // Test: Memory Allocation - Basic
 // ============================================================
@@ -872,12 +896,10 @@ void test_sw_timer_create(void) {
 
     sw_timer_init();
 
-    static int callback_called = 0;
-    void test_cb(void) { callback_called++; }
+    g_sw_cb_count = 0;
 
-    hal_u8 id = sw_timer_create(10, TIMER_MODE_ONE_SHOT, test_cb);
+    hal_u8 id = sw_timer_create(10, TIMER_MODE_ONE_SHOT, sw_cb_inc);
     TEST_ASSERT(id != HAL_TASK_ID_INVALID, "Timer created successfully");
-    (void)callback_called;
 
     hal_u8 state = sw_timer_get_state(id);
     TEST_ASSERT(state == TIMER_STATE_RUNNING, "Timer starts in RUNNING state");
@@ -894,7 +916,7 @@ void test_sw_timer_create_invalid(void) {
 
     sw_timer_init();
 
-    hal_u8 id1 = sw_timer_create(0, TIMER_MODE_ONE_SHOT, (timer_callback_t)0x1000);
+    hal_u8 id1 = sw_timer_create(0, TIMER_MODE_ONE_SHOT, sw_cb_noop);
     TEST_ASSERT(id1 == HAL_TASK_ID_INVALID, "Zero interval fails");
 
     hal_u8 id2 = sw_timer_create(10, TIMER_MODE_ONE_SHOT, (timer_callback_t)HAL_NULL);
@@ -909,10 +931,9 @@ void test_sw_timer_oneshot(void) {
 
     sw_timer_init();
 
-    static int cb_count = 0;
-    void cb_oneshot(void) { cb_count++; }
+    g_sw_cb_count = 0;
 
-    hal_u8 id = sw_timer_create(3, TIMER_MODE_ONE_SHOT, cb_oneshot);
+    hal_u8 id = sw_timer_create(3, TIMER_MODE_ONE_SHOT, sw_cb_inc);
 
     test_sw_timer_tick();  // remaining: 3 -> 2
     TEST_ASSERT(sw_timer_get_remaining(id) == 2, "Remaining after 1 process");
@@ -920,12 +941,12 @@ void test_sw_timer_oneshot(void) {
     test_sw_timer_tick();  // remaining: 2 -> 1
     test_sw_timer_tick();  // remaining: 1 -> 0, callback fires
 
-    TEST_ASSERT(cb_count == 1, "Callback fired once");
+    TEST_ASSERT(g_sw_cb_count == 1, "Callback fired once");
     TEST_ASSERT(sw_timer_get_state(id) == TIMER_STATE_EXPIRED, "One-shot timer expired");
 
     // Further processing should not fire callback again
     test_sw_timer_tick();
-    TEST_ASSERT(cb_count == 1, "Callback not fired again after expiry");
+    TEST_ASSERT(g_sw_cb_count == 1, "Callback not fired again after expiry");
 }
 
 // ============================================================
@@ -936,22 +957,21 @@ void test_sw_timer_periodic(void) {
 
     sw_timer_init();
 
-    static int cb_count = 0;
-    void cb_periodic(void) { cb_count++; }
+    g_sw_cb_count = 0;
 
-    hal_u8 id = sw_timer_create(2, TIMER_MODE_PERIODIC, cb_periodic);
+    hal_u8 id = sw_timer_create(2, TIMER_MODE_PERIODIC, sw_cb_inc);
 
     test_sw_timer_tick();  // 2 -> 1
     test_sw_timer_tick();  // 1 -> 0, callback fires, restarts to 2
 
-    TEST_ASSERT(cb_count == 1, "First callback fired");
+    TEST_ASSERT(g_sw_cb_count == 1, "First callback fired");
     TEST_ASSERT(sw_timer_get_state(id) == TIMER_STATE_RUNNING, "Periodic timer still running");
     TEST_ASSERT(sw_timer_get_remaining(id) == 2, "Periodic timer restarted");
 
     test_sw_timer_tick();  // 2 -> 1
     test_sw_timer_tick();  // 1 -> 0, callback fires again
 
-    TEST_ASSERT(cb_count == 2, "Second callback fired");
+    TEST_ASSERT(g_sw_cb_count == 2, "Second callback fired");
 }
 
 // ============================================================
@@ -962,10 +982,9 @@ void test_sw_timer_stop_start(void) {
 
     sw_timer_init();
 
-    static int cb_count = 0;
-    void cb_stop(void) { cb_count++; }
+    g_sw_cb_count = 0;
 
-    hal_u8 id = sw_timer_create(5, TIMER_MODE_ONE_SHOT, cb_stop);
+    hal_u8 id = sw_timer_create(5, TIMER_MODE_ONE_SHOT, sw_cb_inc);
 
     test_sw_timer_tick();  // 5 -> 4
 
@@ -975,7 +994,6 @@ void test_sw_timer_stop_start(void) {
     sw_timer_start(id);
     TEST_ASSERT(sw_timer_get_state(id) == TIMER_STATE_RUNNING, "Timer restarted");
     TEST_ASSERT(sw_timer_get_remaining(id) == 5, "Remaining reset on restart");
-    (void)cb_count;
 }
 
 // ============================================================
@@ -986,10 +1004,9 @@ void test_sw_timer_delete(void) {
 
     sw_timer_init();
 
-    static int cb_count = 0;
-    void cb_del(void) { cb_count++; }
+    g_sw_cb_count = 0;
 
-    hal_u8 id = sw_timer_create(5, TIMER_MODE_ONE_SHOT, cb_del);
+    hal_u8 id = sw_timer_create(5, TIMER_MODE_ONE_SHOT, sw_cb_inc);
     TEST_ASSERT(sw_timer_get_state(id) == TIMER_STATE_RUNNING, "Timer running");
 
     sw_timer_delete(id);
@@ -998,7 +1015,7 @@ void test_sw_timer_delete(void) {
     test_sw_timer_tick();
     test_sw_timer_tick();
     test_sw_timer_tick();
-    TEST_ASSERT(cb_count == 0, "Deleted timer callback never fires");
+    TEST_ASSERT(g_sw_cb_count == 0, "Deleted timer callback never fires");
 }
 
 // ============================================================
@@ -1009,12 +1026,11 @@ void test_sw_timer_multiple(void) {
 
     sw_timer_init();
 
-    static int cb_a = 0, cb_b = 0;
-    void cb_a_fn(void) { cb_a++; }
-    void cb_b_fn(void) { cb_b++; }
+    g_sw_cb_a = 0;
+    g_sw_cb_b = 0;
 
-    hal_u8 id_a = sw_timer_create(2, TIMER_MODE_PERIODIC, cb_a_fn);
-    hal_u8 id_b = sw_timer_create(3, TIMER_MODE_PERIODIC, cb_b_fn);
+    hal_u8 id_a = sw_timer_create(2, TIMER_MODE_PERIODIC, sw_cb_inc_a);
+    hal_u8 id_b = sw_timer_create(3, TIMER_MODE_PERIODIC, sw_cb_inc_b);
     (void)id_a; (void)id_b;
 
     // Process 6 ticks
@@ -1024,9 +1040,9 @@ void test_sw_timer_multiple(void) {
     }
 
     // Timer A (period 2): fires at ticks 2, 4, 6 -> 3 times
-    TEST_ASSERT(cb_a == 3, "Timer A fired 3 times in 6 ticks");
+    TEST_ASSERT(g_sw_cb_a == 3, "Timer A fired 3 times in 6 ticks");
     // Timer B (period 3): fires at ticks 3, 6 -> 2 times
-    TEST_ASSERT(cb_b == 2, "Timer B fired 2 times in 6 ticks");
+    TEST_ASSERT(g_sw_cb_b == 2, "Timer B fired 2 times in 6 ticks");
 }
 
 // ============================================================
@@ -1037,16 +1053,14 @@ void test_sw_timer_pool_limit(void) {
 
     sw_timer_init();
 
-    void dummy_cb(void) {}
-
     int i;
     for (i = 0; i < SOFTWARE_TIMER_MAX; i++) {
-        hal_u8 id = sw_timer_create(10, TIMER_MODE_ONE_SHOT, dummy_cb);
+        hal_u8 id = sw_timer_create(10, TIMER_MODE_ONE_SHOT, sw_cb_noop);
         TEST_ASSERT(id != HAL_TASK_ID_INVALID, "Timer slot %d allocated", i);
     }
 
     // One more should fail
-    hal_u8 id_extra = sw_timer_create(10, TIMER_MODE_ONE_SHOT, dummy_cb);
+    hal_u8 id_extra = sw_timer_create(10, TIMER_MODE_ONE_SHOT, sw_cb_noop);
     TEST_ASSERT(id_extra == HAL_TASK_ID_INVALID, "Extra timer creation fails");
 }
 
@@ -2182,18 +2196,17 @@ void test_sw_timer_interval_one(void) {
 
     sw_timer_init();
 
-    static int cb_count = 0;
-    void cb_1tick(void) { cb_count++; }
+    g_sw_cb_count = 0;
 
-    hal_u8 id = sw_timer_create(1, TIMER_MODE_PERIODIC, cb_1tick);
+    hal_u8 id = sw_timer_create(1, TIMER_MODE_PERIODIC, sw_cb_inc);
     TEST_ASSERT(id != HAL_TASK_ID_INVALID, "Timer with interval 1 created");
 
     test_sw_timer_tick();  // 1 -> 0, fires
-    TEST_ASSERT(cb_count == 1, "Callback fired after 1 process");
+    TEST_ASSERT(g_sw_cb_count == 1, "Callback fired after 1 process");
     TEST_ASSERT(sw_timer_get_remaining(id) == 1, "Periodic timer restarted");
 
     test_sw_timer_tick();  // 1 -> 0, fires again
-    TEST_ASSERT(cb_count == 2, "Callback fired again");
+    TEST_ASSERT(g_sw_cb_count == 2, "Callback fired again");
 }
 
 // ============================================================
@@ -2204,14 +2217,13 @@ void test_sw_timer_different_intervals(void) {
 
     sw_timer_init();
 
-    static int cb_a = 0, cb_b = 0, cb_c = 0;
-    void cb_a_fn(void) { cb_a++; }
-    void cb_b_fn(void) { cb_b++; }
-    void cb_c_fn(void) { cb_c++; }
+    g_sw_cb_a = 0;
+    g_sw_cb_b = 0;
+    g_sw_cb_c = 0;
 
-    hal_u8 id_a = sw_timer_create(1, TIMER_MODE_PERIODIC, cb_a_fn);
-    hal_u8 id_b = sw_timer_create(2, TIMER_MODE_PERIODIC, cb_b_fn);
-    hal_u8 id_c = sw_timer_create(3, TIMER_MODE_PERIODIC, cb_c_fn);
+    hal_u8 id_a = sw_timer_create(1, TIMER_MODE_PERIODIC, sw_cb_inc_a);
+    hal_u8 id_b = sw_timer_create(2, TIMER_MODE_PERIODIC, sw_cb_inc_b);
+    hal_u8 id_c = sw_timer_create(3, TIMER_MODE_PERIODIC, sw_cb_inc_c);
     (void)id_a; (void)id_b; (void)id_c;
 
     // Process 6 ticks
@@ -2220,9 +2232,9 @@ void test_sw_timer_different_intervals(void) {
         test_sw_timer_tick();
     }
 
-    TEST_ASSERT(cb_a == 6, "Timer A (interval 1) fired 6 times");
-    TEST_ASSERT(cb_b == 3, "Timer B (interval 2) fired 3 times");
-    TEST_ASSERT(cb_c == 2, "Timer C (interval 3) fired 2 times");
+    TEST_ASSERT(g_sw_cb_a == 6, "Timer A (interval 1) fired 6 times");
+    TEST_ASSERT(g_sw_cb_b == 3, "Timer B (interval 2) fired 3 times");
+    TEST_ASSERT(g_sw_cb_c == 2, "Timer C (interval 3) fired 2 times");
 }
 
 // ============================================================
@@ -2233,13 +2245,9 @@ void test_sw_timer_callback_order(void) {
 
     sw_timer_init();
 
-    void cb_ordered(void) {
-        // Timers are processed in pool order (0, 1, 2, 3)
-    }
-
-    hal_u8 id0 = sw_timer_create(1, TIMER_MODE_ONE_SHOT, cb_ordered);
-    hal_u8 id1 = sw_timer_create(1, TIMER_MODE_ONE_SHOT, cb_ordered);
-    hal_u8 id2 = sw_timer_create(1, TIMER_MODE_ONE_SHOT, cb_ordered);
+    hal_u8 id0 = sw_timer_create(1, TIMER_MODE_ONE_SHOT, sw_cb_noop);
+    hal_u8 id1 = sw_timer_create(1, TIMER_MODE_ONE_SHOT, sw_cb_noop);
+    hal_u8 id2 = sw_timer_create(1, TIMER_MODE_ONE_SHOT, sw_cb_noop);
     (void)id0; (void)id1; (void)id2;
 
     // All timers expire on first process, in pool order
@@ -2258,27 +2266,23 @@ void test_sw_timer_stop_during_callback(void) {
 
     sw_timer_init();
 
-    static int cb_count = 0;
-    static hal_u8 self_id = 0;
-    void cb_self_stop(void) {
-        cb_count++;
-        sw_timer_stop(self_id);
-    }
+    g_sw_cb_count = 0;
+    g_sw_self_id = 0;
 
-    self_id = sw_timer_create(2, TIMER_MODE_PERIODIC, cb_self_stop);
-    TEST_ASSERT(self_id != HAL_TASK_ID_INVALID, "Timer created");
+    g_sw_self_id = sw_timer_create(2, TIMER_MODE_PERIODIC, sw_cb_self_stop);
+    TEST_ASSERT(g_sw_self_id != HAL_TASK_ID_INVALID, "Timer created");
 
     test_sw_timer_tick();  // 2 -> 1
-    TEST_ASSERT(cb_count == 0, "Callback not fired yet");
+    TEST_ASSERT(g_sw_cb_count == 0, "Callback not fired yet");
 
     test_sw_timer_tick();  // 1 -> 0, callback fires and stops itself
-    TEST_ASSERT(cb_count == 1, "Callback fired once");
-    TEST_ASSERT(sw_timer_get_state(self_id) == TIMER_STATE_EXPIRED, "Timer stopped by callback");
+    TEST_ASSERT(g_sw_cb_count == 1, "Callback fired once");
+    TEST_ASSERT(sw_timer_get_state(g_sw_self_id) == TIMER_STATE_EXPIRED, "Timer stopped by callback");
 
     // Further processing should not fire callback
     test_sw_timer_tick();
     test_sw_timer_tick();
-    TEST_ASSERT(cb_count == 1, "Callback not fired after stop");
+    TEST_ASSERT(g_sw_cb_count == 1, "Callback not fired after stop");
 }
 
 // ============================================================
@@ -2289,29 +2293,23 @@ void test_sw_timer_restart_from_callback(void) {
 
     sw_timer_init();
 
-    static int cb_count = 0;
-    static hal_u8 self_id = 0;
-    void cb_self_restart(void) {
-        cb_count++;
-        if (cb_count >= 3) {
-            sw_timer_stop(self_id);
-        }
-    }
+    g_sw_cb_count = 0;
+    g_sw_self_id = 0;
 
     // Use periodic timer since one-shot sets EXPIRED state after callback
-    self_id = sw_timer_create(1, TIMER_MODE_PERIODIC, cb_self_restart);
+    g_sw_self_id = sw_timer_create(1, TIMER_MODE_PERIODIC, sw_cb_self_stop_at_3);
 
     test_sw_timer_tick();  // 1 -> 0, fires
-    TEST_ASSERT(cb_count == 1, "First callback fired");
-    TEST_ASSERT(sw_timer_get_state(self_id) == TIMER_STATE_RUNNING, "Periodic timer still running");
-    TEST_ASSERT(sw_timer_get_remaining(self_id) == 1, "Timer restarted");
+    TEST_ASSERT(g_sw_cb_count == 1, "First callback fired");
+    TEST_ASSERT(sw_timer_get_state(g_sw_self_id) == TIMER_STATE_RUNNING, "Periodic timer still running");
+    TEST_ASSERT(sw_timer_get_remaining(g_sw_self_id) == 1, "Timer restarted");
 
     test_sw_timer_tick();  // 1 -> 0, fires
-    TEST_ASSERT(cb_count == 2, "Second callback fired");
+    TEST_ASSERT(g_sw_cb_count == 2, "Second callback fired");
 
     test_sw_timer_tick();  // 1 -> 0, fires and stops itself
-    TEST_ASSERT(cb_count == 3, "Third callback fired");
-    TEST_ASSERT(sw_timer_get_state(self_id) == TIMER_STATE_EXPIRED, "Timer stopped by callback");
+    TEST_ASSERT(g_sw_cb_count == 3, "Third callback fired");
+    TEST_ASSERT(sw_timer_get_state(g_sw_self_id) == TIMER_STATE_EXPIRED, "Timer stopped by callback");
 }
 
 // ============================================================
@@ -2322,10 +2320,8 @@ void test_sw_timer_delete_and_reuse(void) {
 
     sw_timer_init();
 
-    void dummy_cb(void) {}
-
-    hal_u8 id0 = sw_timer_create(10, TIMER_MODE_ONE_SHOT, dummy_cb);
-    hal_u8 id1 = sw_timer_create(10, TIMER_MODE_ONE_SHOT, dummy_cb);
+    hal_u8 id0 = sw_timer_create(10, TIMER_MODE_ONE_SHOT, sw_cb_noop);
+    hal_u8 id1 = sw_timer_create(10, TIMER_MODE_ONE_SHOT, sw_cb_noop);
     (void)id1;
 
     TEST_ASSERT(id0 != HAL_TASK_ID_INVALID, "Timer 0 created");
@@ -2334,7 +2330,7 @@ void test_sw_timer_delete_and_reuse(void) {
     TEST_ASSERT(sw_timer_get_state(id0) == TIMER_STATE_UNUSED, "Timer 0 deleted");
 
     // Should be able to create a new timer in the freed slot
-    hal_u8 id_new = sw_timer_create(5, TIMER_MODE_ONE_SHOT, dummy_cb);
+    hal_u8 id_new = sw_timer_create(5, TIMER_MODE_ONE_SHOT, sw_cb_noop);
     TEST_ASSERT(id_new == id0, "New timer reuses deleted slot");
 }
 
@@ -2350,8 +2346,7 @@ void test_sw_timer_stop_unused(void) {
     sw_timer_stop(0);
     TEST_ASSERT(sw_timer_get_state(0) == TIMER_STATE_UNUSED, "Stop on unused preserves UNUSED");
 
-    void dummy_cb(void) {}
-    hal_u8 id = sw_timer_create(10, TIMER_MODE_ONE_SHOT, dummy_cb);
+    hal_u8 id = sw_timer_create(10, TIMER_MODE_ONE_SHOT, sw_cb_noop);
 
     sw_timer_stop(id);
     TEST_ASSERT(sw_timer_get_state(id) == TIMER_STATE_EXPIRED, "Running timer stopped");
@@ -2368,15 +2363,14 @@ void test_sw_timer_remaining_expired(void) {
 
     sw_timer_init();
 
-    static int cb_count = 0;
-    void cb_exp(void) { cb_count++; }
+    g_sw_cb_count = 0;
 
-    hal_u8 id = sw_timer_create(2, TIMER_MODE_ONE_SHOT, cb_exp);
+    hal_u8 id = sw_timer_create(2, TIMER_MODE_ONE_SHOT, sw_cb_inc);
 
     test_sw_timer_tick();  // 2 -> 1
     test_sw_timer_tick();  // 1 -> 0, expires
 
-    TEST_ASSERT(cb_count == 1, "Callback fired");
+    TEST_ASSERT(g_sw_cb_count == 1, "Callback fired");
     TEST_ASSERT(sw_timer_get_state(id) == TIMER_STATE_EXPIRED, "Timer expired");
     TEST_ASSERT(sw_timer_get_remaining(id) == 0, "Remaining is 0 on expired timer");
 }
@@ -2790,10 +2784,9 @@ void test_sw_timer_max_interval(void) {
 
     sw_timer_init();
 
-    static int cb_count = 0;
-    void cb_max(void) { cb_count++; }
+    g_sw_cb_count = 0;
 
-    hal_u8 id = sw_timer_create(100, TIMER_MODE_ONE_SHOT, cb_max);
+    hal_u8 id = sw_timer_create(100, TIMER_MODE_ONE_SHOT, sw_cb_inc);
     TEST_ASSERT(id != HAL_TASK_ID_INVALID, "Timer with large interval created");
     TEST_ASSERT(sw_timer_get_remaining(id) == 100, "Initial remaining is 100");
 
@@ -2804,7 +2797,7 @@ void test_sw_timer_max_interval(void) {
     TEST_ASSERT(sw_timer_get_remaining(id) == 1, "Remaining is 1 after 99 ticks");
 
     test_sw_timer_tick();
-    TEST_ASSERT(cb_count == 1, "Callback fired after 100 ticks");
+    TEST_ASSERT(g_sw_cb_count == 1, "Callback fired after 100 ticks");
     TEST_ASSERT(sw_timer_get_state(id) == TIMER_STATE_EXPIRED, "Timer expired");
 }
 
@@ -2816,24 +2809,23 @@ void test_sw_timer_periodic_maintains_interval(void) {
 
     sw_timer_init();
 
-    static int cb_count = 0;
-    void cb_periodic_check(void) { cb_count++; }
+    g_sw_cb_count = 0;
 
-    hal_u8 id = sw_timer_create(5, TIMER_MODE_PERIODIC, cb_periodic_check);
+    hal_u8 id = sw_timer_create(5, TIMER_MODE_PERIODIC, sw_cb_inc);
 
     // First cycle
     int i;
     for (i = 0; i < 5; i++) {
         test_sw_timer_tick();
     }
-    TEST_ASSERT(cb_count == 1, "First callback fired");
+    TEST_ASSERT(g_sw_cb_count == 1, "First callback fired");
     TEST_ASSERT(sw_timer_get_remaining(id) == 5, "Interval reset to 5");
 
     // Second cycle
     for (i = 0; i < 5; i++) {
         test_sw_timer_tick();
     }
-    TEST_ASSERT(cb_count == 2, "Second callback fired");
+    TEST_ASSERT(g_sw_cb_count == 2, "Second callback fired");
     TEST_ASSERT(sw_timer_get_remaining(id) == 5, "Interval still 5");
 }
 
