@@ -19,12 +19,24 @@
  * @{
  */
 
+#ifdef HOST_TEST
+/* Host tests must match 8051/STM32 integer widths: x86_64 `unsigned long` is 64-bit. */
+#include <stdint.h>
+
+typedef uint8_t             hal_u8;   ///< 8 位无符号整数
+typedef int8_t              hal_s8;   ///< 8 位有符号整数
+typedef uint16_t            hal_u16;  ///< 16 位无符号整数
+typedef int16_t             hal_s16;  ///< 16 位有符号整数
+typedef uint32_t            hal_u32;  ///< 32 位无符号整数
+typedef int32_t             hal_s32;  ///< 32 位有符号整数
+#else
 typedef unsigned char       hal_u8;   ///< 8 位无符号整数
 typedef signed char         hal_s8;   ///< 8 位有符号整数
 typedef unsigned short      hal_u16;  ///< 16 位无符号整数
 typedef signed short        hal_s16;  ///< 16 位有符号整数
 typedef unsigned long       hal_u32;  ///< 32 位无符号整数
 typedef signed long         hal_s32;  ///< 32 位有符号整数
+#endif
 
 /** @} */
 

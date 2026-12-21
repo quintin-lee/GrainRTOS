@@ -3082,10 +3082,25 @@ extern void test_sw_timer_daemon_mode(void);
 #endif
 
 // ============================================================
+// Test: HAL Fixed-Width Types (Host Fidelity)
+// ============================================================
+void test_hal_type_widths(void) {
+    TEST_CASE("HAL Fixed-Width Types");
+    TEST_ASSERT(sizeof(hal_u8) == 1, "hal_u8 is 1 byte");
+    TEST_ASSERT(sizeof(hal_u16) == 2, "hal_u16 is 2 bytes");
+    TEST_ASSERT(sizeof(hal_u32) == 4, "hal_u32 is 4 bytes");
+    TEST_ASSERT(sizeof(hal_s32) == 4, "hal_s32 is 4 bytes");
+    TEST_ASSERT(sizeof(hal_tick_count_t) == 4, "hal_tick_count_t is 4 bytes");
+    TEST_ASSERT(sizeof(hal_tick_t) == 1, "hal_tick_t is 1 byte");
+    TEST_ASSERT(sizeof(hal_size_t) == 2, "hal_size_t is 2 bytes");
+}
+
+// ============================================================
 // Main
 // ============================================================
 int main(void) {
     test_init();
+    test_hal_type_widths();
 
     // Memory tests
     test_memory_alloc_basic();
