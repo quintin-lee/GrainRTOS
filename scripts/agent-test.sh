@@ -81,20 +81,20 @@ if [ "$RUN_SIM" -eq 0 ]; then
 fi
 
 if [ ! -f "$FIRMWARE" ]; then
-    echo "SIM SKIP: firmware not found ($FIRMWARE); run scripts/agent-build.sh first"
-    exit 0
+    echo "SIM FAILED: firmware not found ($FIRMWARE); run scripts/agent-build.sh first"
+    exit 1
 fi
 if ! command -v s51 >/dev/null 2>&1; then
-    echo "SIM SKIP: s51 not found"
-    exit 0
+    echo "SIM FAILED: s51 not found (install sdcc-ucsim/ucsim)"
+    exit 1
 fi
 
 start=$(date +%s)
 if [ "$VERBOSE" -eq 1 ]; then
-    bash scripts/verify_simulation.sh "$FIRMWARE" 2>&1 | tee "$SIM_LOG"
+    VERIFY_LOG="$LOG_DIR/verify.log" bash scripts/verify_simulation.sh "$FIRMWARE" 2>&1 | tee "$SIM_LOG"
     src=${PIPESTATUS[0]}
 else
-    bash scripts/verify_simulation.sh "$FIRMWARE" >"$SIM_LOG" 2>&1
+    VERIFY_LOG="$LOG_DIR/verify.log" bash scripts/verify_simulation.sh "$FIRMWARE" >"$SIM_LOG" 2>&1
     src=$?
 fi
 elapsed=$(( $(date +%s) - start ))

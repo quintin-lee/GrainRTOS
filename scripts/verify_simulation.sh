@@ -4,7 +4,7 @@
 set -e
 
 FIRMWARE_IHX="${1:-.pio/build/STC89C52RC/firmware.ihx}"
-VERIFY_LOG="verify.log"
+VERIFY_LOG="${VERIFY_LOG:-verify.log}"
 PASS_COUNT=0
 FAIL_COUNT=0
 WARN_COUNT=0
@@ -41,8 +41,13 @@ if [ ! -f "${FIRMWARE_IHX}" ]; then
     exit 1
 fi
 
+if ! command -v s51 >/dev/null 2>&1; then
+    fail "uCsim s51 not found in PATH (install sdcc-ucsim/ucsim)"
+    exit 1
+fi
+
 # Run simulation (NOTE: pass .ihx positionally; -p is NOT firmware load!)
-OUTPUT=$(printf "step 500000\nstat\nregs\ndump sfr 0x90 0x90\ndump sfr 0xa0 0xa0\nquit\n" | \
+OUTPUT=$(printf "step 500000\nstat\ninfo registers\ndump sfr 0x90 0x90\ndump sfr 0xa0 0xa0\nquit\n" | \
     timeout 20 s51 -X 11059200 -t 8052 "${FIRMWARE_IHX}" 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
 echo "${OUTPUT}" > "${VERIFY_LOG}"
 
@@ -99,7 +104,7 @@ if [ -n "${P1_VAL}" ] && [ -n "${P2_VAL}" ]; then
     if [ "${P1_VAL}" != "0xff" ] || [ "${P2_VAL}" != "0xff" ]; then
         pass "Tasks modified GPIO ports (P1=${P1_VAL}, P2=${P2_VAL})"
     else
-        warn "Ports still at reset value (P1=${P1_VAL}, P2=${P2_VAL})"
+        fail "Tasks produced no observable GPIO side effects (P1=${P1_VAL}, P2=${P2_VAL})"
     fi
 else
     fail "Could not read P1/P2 SFRs"

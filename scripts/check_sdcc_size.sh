@@ -14,6 +14,7 @@ trap 'rm -rf "$BUILD_DIR"' EXIT
 
 MAX_FLASH="${SDCC_MAX_FLASH:-8192}"
 MAX_XRAM="${SDCC_MAX_XRAM:-256}"
+REQUIRE_SIM="${REQUIRE_SIM:-0}"
 
 if ! command -v sdcc >/dev/null 2>&1; then
     echo "ERROR: sdcc not found in PATH" >&2
@@ -98,11 +99,16 @@ PY
         exit 1
     fi
 
-    if [ "$label" = "8051_standard" ] && command -v s51 >/dev/null 2>&1; then
-        echo "=== Running uCsim smoke check [$label] ==="
-        (cd "$out_dir" && bash "$PROJECT_DIR/scripts/verify_simulation.sh" "$out_dir/firmware.ihx")
-    elif [ "$label" = "8051_standard" ]; then
-        echo "SIM SKIP [$label]: s51 not found in PATH (install sdcc-ucsim/ucsim)"
+    if [ "$label" = "8051_standard" ]; then
+        if command -v s51 >/dev/null 2>&1; then
+            echo "=== Running uCsim smoke check [$label] ==="
+            (cd "$out_dir" && bash "$PROJECT_DIR/scripts/verify_simulation.sh" "$out_dir/firmware.ihx")
+        elif [ "$REQUIRE_SIM" = "1" ]; then
+            echo "ERROR: [$label] s51 is required but not found in PATH (REQUIRE_SIM=1)" >&2
+            exit 1
+        else
+            echo "SIM SKIP [$label]: s51 not found in PATH (install sdcc-ucsim/ucsim)"
+        fi
     fi
 
     echo "PASS [$label]: within budget (Flash free: $((max_flash - flash_used)) B, XRAM free: $((max_xram - xram_used)) B)"

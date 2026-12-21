@@ -59,6 +59,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends sdcc sdcc-ucsim
 
       - name: Build STC89C52RC, enforce Flash/XRAM budget and run uCsim smoke
+        env:
+          REQUIRE_SIM: "1"
         run: bash scripts/check_sdcc_size.sh
 
   arm-stm32:
