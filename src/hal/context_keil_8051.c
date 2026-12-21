@@ -157,6 +157,7 @@ hal_status_t hal_context_init_stack_slot(hal_task_id_t slot, hal_u8 HAL_XDATA * 
     }
 
     task_sp_len[slot] = CONTEXT_FRAME_SIZE;
+    task_table[slot].stack_ptr = stack;
     return HAL_OK;
 }
 

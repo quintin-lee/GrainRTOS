@@ -126,7 +126,8 @@ typedef struct mutex_s mutex_t;
  * 
  * @par 内存布局:
  * - stack_base 指向动态分配的栈内存起始地址
- * - stack_ptr 指向当前栈顶（上下文切换时保存/恢复）
+ * - stack_ptr 为平台栈状态指针：STM32 指向当前保存的 PSP；8051/Host
+ *   指向 XDATA 初始快照帧基址（8051 运行时快照长度由端口单独维护）
  * - 栈增长方向由具体架构决定（8051 通常向下增长）
  */
 typedef struct {
@@ -151,7 +152,7 @@ typedef struct {
     void HAL_XDATA * wait_obj;       ///< 等待中的 IPC 对象指针（NULL 表示未等待）
     hal_u8 wait_obj_type;            ///< 等待对象类型（见 @ref wait_obj_types）
 #endif
-    hal_u8 HAL_XDATA * stack_ptr;    ///< 当前栈指针（上下文切换点）
+    hal_u8 HAL_XDATA * stack_ptr;    ///< 平台栈状态指针（STM32: 当前 PSP；8051/Host: 初始快照帧基址）
     hal_u8 HAL_XDATA * stack_base;   ///< 栈内存基地址（用于释放内存）
     hal_size_t stack_size;           ///< 栈内存大小（字节）
     task_func_t task_func;           ///< 任务入口函数指针

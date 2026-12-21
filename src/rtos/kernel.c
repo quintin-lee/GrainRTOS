@@ -174,9 +174,6 @@ static hal_task_id_t task_init_slot(hal_u8 i, task_func_t task_func, hal_priorit
 #endif
 
     task_table[i].stack_base = stack;
-#if defined(HOST_TEST) || defined(__SDCC) || defined(SDCC) || defined(__KEIL__) || defined(__C51__) || defined(__IAR__)
-    task_table[i].stack_ptr = stack + stack_size - 16;
-#endif
     task_table[i].stack_size = stack_size;
     task_table[i].id = i;
     task_table[i].state = TASK_READY;
@@ -351,10 +348,7 @@ hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_si
     /* 保存原始分配指针用于后续释放 */
     task_table[i].stack_base = stack;
 
-    /* 栈指针默认值（STM32 已在 hal_context_init_stack_slot 中写入对齐后的 PSP） */
-#if defined(HOST_TEST) || defined(__SDCC) || defined(SDCC) || defined(__KEIL__) || defined(__C51__) || defined(__IAR__)
-    task_table[i].stack_ptr = stack + stack_size - 16;
-#endif
+    /* stack_ptr 由 hal_context_init_stack_slot() 按平台语义设置 */
     task_table[i].stack_size = stack_size;
     task_table[i].id = i;
     task_table[i].state = TASK_READY;

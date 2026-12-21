@@ -11,10 +11,10 @@
  *   emulator or a real CPU context switch.
  * - hal_context_save() / hal_context_restore() are no-ops.
  * - hal_context_switch() calls scheduler() to update current_task.
- * - hal_context_init_stack_slot() validates slot/size/function and builds a
- *   13-byte Host test frame for stack-inspection/canary tests.
+ * - hal_context_init_stack_slot() validates slot/size/function and builds an
+ *   11-byte Host test frame for stack-inspection/canary tests.
  *
- * @par Simulated Host Context Frame (13 bytes, not the 16-byte SDCC XDATA frame):
+ * @par Simulated Host Context Frame (11 bytes, not the 16-byte SDCC XDATA frame):
  *   [SP+0]  PCH (return address high)
  *   [SP+1]  PCL (return address low)
  *   [SP+2]  PSW
@@ -51,7 +51,7 @@
  */
 
 /** @brief Size of simulated Host test context frame (not the 8051 SDCC frame) */
-#define CONTEXT_FRAME_SIZE 13
+#define CONTEXT_FRAME_SIZE 11
 
 /** @} */
 
@@ -108,9 +108,10 @@ void hal_context_switch(void) {
 /**
  * @brief Initialize task stack for first execution
  *
- * Sets up a simulated context frame in the task's stack memory that mirrors
- * the real 8051 layout. This allows stack overflow detection and stack usage
- * analysis to work correctly in tests.
+ * Sets up an 11-byte simulated context frame at the top of the task's stack
+ * (PCH, PCL, PSW, R0-R7 in descending growth order). This allows stack
+ * overflow detection and stack usage analysis to work in tests without
+ * claiming instruction- or register-accurate 8051 emulation.
  *
  * @param stack      Stack memory base address
  * @param stack_size Stack size in bytes
@@ -138,6 +139,7 @@ hal_status_t hal_context_init_stack_slot(hal_task_id_t slot, hal_u8 HAL_XDATA * 
         return HAL_INVALID_PARAM;
     }
     hal_context_init_stack(stack, stack_size, task_func);
+    task_table[slot].stack_ptr = stack + stack_size - CONTEXT_FRAME_SIZE;
     return HAL_OK;
 }
 
@@ -293,19 +295,33 @@ const hal_u8 * host_test_get_stack_base(hal_task_id_t task_id) {
  */
 hal_bool host_test_verify_context_frame(hal_task_id_t task_id) {
     hal_u8 HAL_XDATA * sp;
+    hal_u16 func_addr;
     hal_u8 i;
 
-    if (task_id >= MAX_TASKS) {
+    if ((hal_u32)task_id >= (hal_u32)MAX_TASKS) {
+        return HAL_FALSE;
+    }
+    if (task_table[task_id].task_func == (task_func_t)HAL_NULL ||
+        task_table[task_id].stack_base == (hal_u8 HAL_XDATA *)HAL_NULL ||
+        task_table[task_id].stack_size < CONTEXT_FRAME_SIZE) {
         return HAL_FALSE;
     }
 
     sp = task_table[task_id].stack_ptr;
-    if (sp == (hal_u8 HAL_XDATA *)HAL_NULL) {
+    if (sp != task_table[task_id].stack_base + task_table[task_id].stack_size - CONTEXT_FRAME_SIZE) {
         return HAL_FALSE;
     }
 
-    /* R0-R7 are stored as hal_u8 so every byte value (0x00..0xFF) is valid */
-    (void)i;
+    func_addr = (hal_u16)(uintptr_t)task_table[task_id].task_func;
+    if (sp[0] != (hal_u8)(func_addr >> 8) || sp[1] != (hal_u8)(func_addr & 0xFF) ||
+        sp[2] != 0x00) {
+        return HAL_FALSE;
+    }
+    for (i = 3; i < CONTEXT_FRAME_SIZE; i++) {
+        if (sp[i] != 0x00) {
+            return HAL_FALSE;
+        }
+    }
     return HAL_TRUE;
 }
 

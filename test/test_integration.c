@@ -230,6 +230,50 @@ void test_hal_stack_validation(void) {
     TEST_ASSERT(get_num_tasks() == 0, "Rejected stack does not consume a slot");
 }
 
+/* --- Test 3d: Host context frame and stack_ptr semantics --- */
+void test_host_context_frame_validation(void) {
+    TEST_CASE("Test 3d: Host Context Frame Validation");
+    const hal_size_t host_frame_size = 11;
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+    reset_state();
+    TEST_ASSERT(host_test_verify_context_frame(0) == HAL_FALSE,
+                "Uninitialized task frame rejected");
+
+    hal_task_id_t id = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+    TEST_ASSERT(id != HAL_TASK_ID_INVALID, "Task created for frame validation");
+    TEST_ASSERT(task_table[id].stack_ptr ==
+                task_table[id].stack_base + task_table[id].stack_size - host_frame_size,
+                "stack_ptr points to initial frame base");
+    TEST_ASSERT(host_test_get_stack_ptr(id) == task_table[id].stack_ptr,
+                "Host stack_ptr accessor matches TCB");
+    TEST_ASSERT(host_test_verify_context_frame(id) == HAL_TRUE,
+                "Initialized context frame is valid");
+
+    const hal_u8 *sp = host_test_get_stack_ptr(id);
+    hal_u16 func_addr = (hal_u16)(uintptr_t)dummy_task_a;
+    TEST_ASSERT(sp != HAL_NULL && sp[0] == (hal_u8)(func_addr >> 8) &&
+                sp[1] == (hal_u8)(func_addr & 0xFF),
+                "Frame stores return address in PCH/PCL order");
+    TEST_ASSERT(sp != HAL_NULL && sp[2] == 0x00 && sp[3] == 0x00 && sp[10] == 0x00,
+                "Frame stores zero PSW and R0-R7");
+
+    hal_u8 *frame = task_table[id].stack_ptr;
+    frame[0] ^= 0xFF;
+    TEST_ASSERT(host_test_verify_context_frame(id) == HAL_FALSE,
+                "Corrupted return address detected");
+    frame[0] ^= 0xFF;
+    frame[2] = 0x01;
+    TEST_ASSERT(host_test_verify_context_frame(id) == HAL_FALSE,
+                "Non-bank-0 PSW detected");
+    frame[2] = 0x00;
+    TEST_ASSERT(host_test_verify_context_frame(id) == HAL_TRUE,
+                "Restored context frame is valid again");
+    TEST_ASSERT(host_test_verify_context_frame((hal_task_id_t)MAX_TASKS) == HAL_FALSE,
+                "Invalid task ID frame rejected");
+}
+
 /* --- Test 4: Priority preemption --- */
 void test_real_priority_preemption(void) {
     TEST_CASE("Test 4: Real Priority Preemption");

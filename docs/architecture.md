@@ -63,14 +63,14 @@ typedef struct {
     event_group_t HAL_XDATA * wait_eg;     // 等待的事件组
     hal_u8 wait_eg_flags;                  // 等待的掩码
     hal_u8 wait_eg_mode;                   // 等待模式
-    hal_u8 HAL_XDATA * stack_ptr;          // 当前栈指针 (运行时变化)
+    hal_u8 HAL_XDATA * stack_ptr;          // 平台栈状态指针 (STM32: PSP; 8051/Host: 帧基址)
     hal_u8 HAL_XDATA * stack_base;         // 原始分配地址 (用于 mem_free)
     hal_size_t stack_size;                 // 栈大小
     task_func_t task_func;                 // 任务函数入口
 } tcb_t;
 ```
 
-> **stack_ptr vs stack_base:** `stack_ptr` 指向任务当前栈顶，在任务运行过程中会变化；`stack_base` 保存 `mem_alloc()` 返回的原始指针，仅在 `task_delete()` 中用于正确释放内存。
+> **stack_ptr vs stack_base:** `stack_ptr` 对 STM32 表示当前保存的 PSP，对 8051/Host 表示 XDATA 初始快照帧基址（8051 运行时快照长度由端口 `task_sp_len` 维护）；`stack_base` 保存 `mem_alloc()` 返回的原始指针，用于正确释放内存。
 ```
 
 #### 任务状态机
@@ -421,8 +421,8 @@ sw_timer_start():
 - STM32：初始任务帧 17 words = 68B（硬件 8 words 帧 + EXC_RETURN + R4-R11），由 `hal_context_init_stack_slot()`
   校验对齐/上下界后写入；PendSV 切换时校验保存和恢复的 PSP 是否位于对应任务栈 `[base, base+size)` 内，
   越界走栈溢出 hook/回退路径。
-- Host：`test/context_host.c` 仅构建 13 字节模拟帧并让 `hal_context_switch()` 直接调用 `scheduler()`，
-  用于逻辑/金丝雀测试，不是真实寄存器切换或指令级仿真。
+- Host：`test/context_host.c` 仅构建 11 字节模拟帧（PCH/PCL/PSW/R0-R7）并让 `hal_context_switch()` 直接调用 `scheduler()`，
+  `host_test_verify_context_frame()` 会校验帧位置与内容；用于逻辑/金丝雀测试，不是真实寄存器切换或指令级仿真。
 
 #### HAL 上下文 API
 
@@ -621,7 +621,7 @@ Host-based 测试在 x86/Linux 上运行，无需任何硬件或模拟器。通�
 |----------|--------------|
 | 系统节拍 | `host_test_tick()` 手动递增 `system_ticks` |
 | 上下文切换 | `hal_context_switch()` 直接调用 `scheduler()`，不保存/恢复真实 CPU 寄存器 |
-| 栈初始化 | `hal_context_init_stack_slot()` 校验槽位/大小并写入 13B 模拟帧，返回状态码 |
+| 栈初始化 | `hal_context_init_stack_slot()` 校验槽位/大小并写入 11B 模拟帧，返回状态码 |
 | 临界区 | `HAL_ENTER_CRITICAL()` 空操作 (单线程) |
 | 定时器 | `sw_timer_process()` 通过 `host_test_tick()` 触发 |
 
