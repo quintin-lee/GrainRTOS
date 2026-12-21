@@ -67,6 +67,10 @@ hal_u8 rtos_running = 0;
 #if HAL_USE_TASK_STATS
 static volatile hal_u32 kernel_total_switches = 0;
 #endif
+#if HAL_USE_MEMORY && HAL_USE_TASK_CONTROL
+/** @brief 有自删除任务的动态栈等待下一次调度后回收 */
+static hal_u8 deferred_stack_reap = 0;
+#endif
 
 /** @} */
 
@@ -127,6 +131,9 @@ void kernel_init(void) {
     rtos_running = 0;
 #if HAL_USE_TASK_STATS
     kernel_total_switches = 0;
+#endif
+#if HAL_USE_MEMORY && HAL_USE_TASK_CONTROL
+    deferred_stack_reap = 0;
 #endif
     hal_critical_depth = 0;
     hal_saved_irq = 0;
@@ -317,7 +324,7 @@ hal_task_id_t task_create(task_func_t task_func, hal_priority_t priority, hal_si
         return HAL_TASK_ID_INVALID;  /* 任务表已满 */
     }
 
-    /* 若复用延迟释放栈的已删除槽位，先回收旧栈 */
+    /* 若复用尚未被调度器回收的已删除槽位，先兜底回收旧栈 */
     if (task_table[i].stack_base != (hal_u8 HAL_XDATA *)HAL_NULL) {
         mem_free(task_table[i].stack_base);
         task_table[i].stack_base = (hal_u8 HAL_XDATA *)HAL_NULL;
@@ -484,12 +491,17 @@ void task_delete(hal_task_id_t task_id) {
 
     ENTER_CRITICAL();
     if (IS_VALID_TASK_ID(task_id) && task_table[task_id].task_func != (task_func_t)HAL_NULL) {
-        /* 正在运行的当前任务不能在切换前释放自身栈，留待槽位复用时回收 */
+        /* 正在运行的当前任务不能在切换前释放自身栈，切换后由调度器回收 */
 #if HAL_USE_MUTEX
         mutex_release_all_for_task(task_id);
 #endif
         if (task_id == current_task && rtos_running) {
             need_yield = 1;
+#if HAL_USE_MEMORY
+            if (task_table[task_id].stack_base != (hal_u8 HAL_XDATA *)HAL_NULL) {
+                deferred_stack_reap = 1;
+            }
+#endif
         } else if (task_table[task_id].stack_base != (hal_u8 HAL_XDATA *)HAL_NULL) {
 #if HAL_USE_MEMORY
 #if HAL_USE_STATIC_TASK
@@ -628,6 +640,38 @@ hal_priority_t task_set_priority(hal_task_id_t task_id, hal_priority_t priority)
 }
 #endif /* HAL_USE_TASK_CONTROL */
 
+#if HAL_USE_MEMORY && HAL_USE_TASK_CONTROL
+static void kernel_reclaim_deferred_stacks(void) {
+    hal_u8 i;
+    hal_u8 pending = 0;
+
+    if (!deferred_stack_reap) {
+        return;
+    }
+
+    for (i = 0; i < num_tasks; i++) {
+        if (task_table[i].state != TASK_DELETED ||
+            task_table[i].stack_base == (hal_u8 HAL_XDATA *)HAL_NULL) {
+            continue;
+        }
+        if ((hal_task_id_t)i == current_task) {
+            pending = 1;
+            continue;
+        }
+#if HAL_USE_STATIC_TASK
+        if (!task_table[i].is_static_stack) {
+            mem_free(task_table[i].stack_base);
+        }
+        task_table[i].is_static_stack = 0;
+#else
+        mem_free(task_table[i].stack_base);
+#endif
+        task_table[i].stack_base = (hal_u8 HAL_XDATA *)HAL_NULL;
+    }
+    deferred_stack_reap = pending;
+}
+#endif
+
 /**
  * @brief 调度器核心函数
  * 
@@ -713,6 +757,10 @@ void scheduler(void) {
         kernel_total_switches++;
 #endif
     }
+
+#if HAL_USE_MEMORY && HAL_USE_TASK_CONTROL
+    kernel_reclaim_deferred_stacks();
+#endif
 }
 
 #if HAL_USE_ASSERT

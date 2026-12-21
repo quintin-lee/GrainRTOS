@@ -274,6 +274,41 @@ void test_host_context_frame_validation(void) {
                 "Invalid task ID frame rejected");
 }
 
+
+/* --- Test 3e: Self-delete deferred stack reclamation --- */
+void test_self_delete_reclaims_stack_after_switch(void) {
+    TEST_CASE("Test 3e: Self-Delete Deferred Stack Reclamation");
+
+    kernel_init();
+    mem_init(test_memory_pool, sizeof(test_memory_pool));
+    reset_state();
+
+    hal_size_t initial = mem_available();
+    hal_task_id_t id_a = task_create(dummy_task_a, HAL_PRIORITY_NORMAL, 32);
+    TEST_ASSERT(id_a != HAL_TASK_ID_INVALID, "First task created");
+    hal_size_t avail_one = mem_available();
+    TEST_ASSERT(avail_one < initial, "Dynamic stack allocated from pool");
+
+    hal_task_id_t id_b = task_create(dummy_task_b, HAL_PRIORITY_NORMAL, 32);
+    TEST_ASSERT(id_b != HAL_TASK_ID_INVALID, "Second task created");
+    hal_size_t avail_two = mem_available();
+
+    current_task = id_a;
+    task_table[id_a].state = TASK_RUNNING;
+    task_table[id_b].state = TASK_READY;
+    rtos_running = 1;
+
+    task_delete(id_a);
+
+    TEST_ASSERT(get_task_state(id_a) == TASK_DELETED, "Self-deleted task is DELETED");
+    TEST_ASSERT(current_task == id_b, "Switched to next ready task");
+    TEST_ASSERT(task_table[id_a].stack_base == HAL_NULL,
+                "Deferred stack_base cleared after self-delete switch");
+    TEST_ASSERT(mem_available() == (hal_size_t)(avail_two + 32U),
+                "Self-deleted dynamic stack reclaimed without slot reuse");
+    rtos_running = 0;
+}
+
 /* --- Test 4: Priority preemption --- */
 void test_real_priority_preemption(void) {
     TEST_CASE("Test 4: Real Priority Preemption");
