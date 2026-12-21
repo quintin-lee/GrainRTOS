@@ -3,7 +3,7 @@
 [![PlatformIO](https://img.shields.io/badge/PlatformIO-STC89C52RC-blue)](https://platformio.org/)
 [![SDCC](https://img.shields.io/badge/Compiler-SDCC%204.1.0-green)](https://sdcc.sourceforge.net/)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
-[![Tests](https://img.shields.io/badge/Tests-141%20cases%2F726%20asserts-brightgreen)](scripts/run_host_tests.sh)
+[![Tests](https://img.shields.io/badge/Tests-145%20cases%2F761%20asserts-brightgreen)](scripts/run_host_tests.sh)
 
 针对 8051 微控制器设计的轻量级**抢占式**实时操作系统，通过 HAL 层支持跨平台移植 (8051/STM32)。
 
@@ -21,9 +21,9 @@
 | 超时支持 | 队列/事件/信号量/互斥量均支持超时等待 |
 | 内存管理 | **首次适配动态分配器 (First-Fit，支持对齐、越界与双释放保护)** |
 | 栈保护 | **Canary 检测 (软件，通过 `HAL_USE_STACK_CANARY` 控制)** |
-| Flash 占用 | ~6.7KB (PlatformIO 6902/8192B；`check_sdcc_size.sh` 门禁 6513/8192B、XRAM 207/256B；STC89C52RC `8051_standard`) |
+| Flash 占用 | ~7.1KB (PlatformIO 7254/8192B；`check_sdcc_size.sh` 门禁 6818/8192B、XRAM 207/256B；STC89C52RC `8051_standard`) |
 | HAL 层 | 支持多平台 (8051 SDCC/Keil/IAR, STM32 Cortex-M, Host x86) |
-| 测试 | **Host-based 单元 + 集成测试 (x86/Linux，默认 141 用例 / 726 断言；daemon 模式 142 / 749，ASAN/UBSAN 通过)** |
+| 测试 | **Host-based 单元 + 集成测试 (x86/Linux，默认 145 用例 / 761 断言；daemon 模式 146 / 797，ASAN/UBSAN 通过)** |
 
 ## 快速开始
 
@@ -56,7 +56,7 @@ bash scripts/run_host_tests.sh
 bash scripts/run_host_tests.sh
 ```
 
-测试覆盖 119 个单元测试用例 + 23 个集成测试用例（`Test 19` daemon 模式为条件编译用例）：默认配置运行 141 个用例 / 726 个断言，启用 `HAL_USE_TIMER_DAEMON=1` 运行 142 个用例 / 749 个断言。支持 `HOST_SANITIZE=1` 与 `HOST_TEST_FLAGS` 裁剪组合验证；CI 还运行 `scripts/check_static_analysis.sh`（cppcheck + 严格 GCC 告警门禁）与 8051 汇编退出顺序检查。
+测试覆盖 120 个单元测试用例 + 26 个集成测试用例（`Test 19` daemon 模式与 wait-queue 用例为条件编译）：默认配置运行 145 个用例 / 761 个断言，裁剪 `HAL_USE_WAIT_QUEUE=0` 运行 144 个用例 / 734 个断言，启用 `HAL_USE_TIMER_DAEMON=1` 运行 146 个用例 / 797 个断言。支持 `HOST_SANITIZE=1` 与 `HOST_TEST_FLAGS` 裁剪组合验证；CI 还运行 `scripts/check_static_analysis.sh`（cppcheck + 严格 GCC 告警门禁）与 8051 汇编退出顺序检查。
 
 | 模块 | 覆盖内容 |
 |------|----------|
@@ -206,8 +206,8 @@ void task1(void) {
 │   ├── verify_task_switch.sh
 │   └── run_host_tests.sh   # Host-based 测试
 ├── test/                   # 测试代码
-│   ├── test_rtos.c         # 单元测试用例 (119 cases)
-│   ├── test_integration.c  # 集成测试用例 (23 cases, Test19 条件编译)
+│   ├── test_rtos.c         # 单元测试用例 (120 cases)
+│   ├── test_integration.c  # 集成测试用例 (26 cases, 条件编译)
 │   ├── test_runner.h/c     # 测试框架
 │   └── context_host.c      # Host 上下文与 tick 模拟实现
 ├── docs/                   # 文档

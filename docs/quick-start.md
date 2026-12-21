@@ -60,7 +60,7 @@ bash scripts/verify_task_switch.sh
 bash scripts/run_host_tests.sh
 ```
 
-默认配置覆盖 119 个单元测试用例与 23 个集成测试用例（`Test 19` daemon 条件编译）：默认运行 141 个用例 / 726 个断言，启用 `HAL_USE_TIMER_DAEMON=1` 为 142 个用例 / 749 个断言。
+默认配置覆盖 120 个单元测试用例与 26 个集成测试用例（daemon 与 wait-queue 用例为条件编译）：默认运行 145 个用例 / 761 个断言；裁剪 `HAL_USE_WAIT_QUEUE=0` 为 144 个用例 / 734 个断言；启用 `HAL_USE_TIMER_DAEMON=1` 为 146 个用例 / 797 个断言。
 
 | 模块 | 测试内容 |
 |------|----------|
@@ -173,7 +173,7 @@ void main(void) {
 
 ## Flash 使用统计
 
-`8051_standard` 实测约占 6.4KB Flash（`scripts/check_sdcc_size.sh`：6513/8192B，XRAM 207/256B；PlatformIO 构建约为 6902/8192B）。`8051_stc89_prod` 纯静态量产配置占 2739/3584B Flash、XRAM 184/224B。启用可选模块前请用该脚本核对 Flash/XRAM 预算。
+`8051_standard` 实测约占 6.7KB Flash（`scripts/check_sdcc_size.sh`：6818/8192B，XRAM 207/256B；PlatformIO 构建约为 7254/8192B）。`8051_stc89_prod` 纯静态量产配置占 2709/3584B Flash、XRAM 184/224B。启用可选模块前请用该脚本核对 Flash/XRAM 预算。
 
 ## 配置系统
 
@@ -196,14 +196,14 @@ GrainRTOS 提供基于 `dialog` 的 TUI 配置工具，支持按平台和场景�
 | 预设 | 平台 | 功能 | 资源/说明 |
 |------|------|------|-----------|
 | `8051_minimal` | 8051 | 调度器+内存 | 128B 池最多 3 个 32B 动态栈 |
-| `8051_standard` | 8051 | +互斥锁 | 标准体积门禁约 6.4KB / 8KB Flash（6513/8192B） |
+| `8051_standard` | 8051 | +互斥锁 | 标准体积门禁约 6.7KB / 8KB Flash（6818/8192B） |
 | `8051_ipc` | 8051 | +队列/事件/信号量/互斥锁 | 8 任务上限，128B 池仅容 3 个 32B 动态栈，需评估池/XRAM |
 | `8051_full` | 8051 | 全部功能 | 8 任务/256B 池/48B 栈，需外扩 XRAM |
 | `stm32_minimal` | STM32 | 调度器+内存 | 8 任务/256B 池/128B 栈 |
 | `stm32_standard` | STM32 | +互斥锁 | 16 任务/512B 池/256B 栈 |
 | `stm32_ipc` | STM32 | +队列/事件/信号量/互斥锁 | 16 任务/1024B 池/256B 栈 |
 | `stm32_full` | STM32 | 全部功能 | 32 任务/2048B 池/512B 栈 |
-| `8051_stc89_prod` | 8051 | 纯静态栈+WDT+Idle | 3×48B 静态栈，2739/3584B Flash，184/224B XRAM |
+| `8051_stc89_prod` | 8051 | 纯静态栈+WDT+Idle | 3×48B 静态栈，2709/3584B Flash，184/224B XRAM |
 
 ### CLI 快速切换
 
@@ -291,7 +291,7 @@ GrainRTOS 提供基于 `dialog` 的 TUI 配置工具，支持按平台和场景�
 
 5. **检查当前 Flash 使用** — 编译后查看输出:
    ```
-   Flash: [========  ]  84.3% (used 6902 bytes from 8192 bytes)
+   Flash: [========= ]  88.5% (used 7254 bytes from 8192 bytes)
    ```
 
 ### 栈溢出检测

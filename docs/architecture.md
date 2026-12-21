@@ -595,15 +595,16 @@ Host-based 测试在 x86/Linux 上运行，无需任何硬件或模拟器。通�
 ```
 ┌──────────────────────────────────────────┐
 │           test/test_rtos.c               │
-│  119 unit cases + 23 integration cases   │
-│  default: 141 cases / 726 asserts        │
-│  daemon:  142 cases / 749 asserts        │
+│  120 unit + 26 integration cases         │
+│  default: 145 cases / 761 asserts        │
+│  minimal: 144 cases / 734 asserts        │
+│  daemon:  146 cases / 797 asserts        │
 ├──────────────────────────────────────────┤
 │         test/test_runner.h/c             │
 │        (TEST_ASSERT, test_report)        │
 ├──────────────────────────────────────────┤
 │         test/context_host.c              │
-│ (host_test_tick, scheduler stub, 13B     │
+│ (host_test_tick, scheduler stub, 11B     │
 │  simulated frame; not real switch)       │
 ├──────────────────────────────────────────┤
 │           RTOS Modules (src/rtos/)       │
@@ -633,8 +634,8 @@ bash scripts/run_host_tests.sh
 
 output示例:
 ```
-  Total:  726
-  Passed: 726
+  Total:  761
+  Passed: 761
   Failed: 0
 ```
 

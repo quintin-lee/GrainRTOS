@@ -57,7 +57,7 @@ hal_task_id_t task_create(
 |------|------|
 | task_func | 任务函数指针（不可为 NULL） |
 | priority | 优先级，必须在 `[HAL_PRIORITY_HIGHEST, HAL_PRIORITY_IDLE]` 内 (0~4；数值越小越高：HIGHEST=0, HIGH=1, NORMAL=2, LOW=3, IDLE=4) |
-| stack_size | 栈大小 (字节)，须容纳平台上下文帧（SDCC 8051 16B，Host 13B，STM32 至少 68B 且满足 8B 对齐） |
+| stack_size | 栈大小 (字节)，须容纳平台上下文帧（SDCC 8051 16B，Host 11B，STM32 至少 68B 且满足 8B 对齐） |
 
 **返回值:** 任务 ID (0~MAX_TASKS-1)，失败返回 HAL_TASK_ID_INVALID。无效函数/优先级、栈过小、`hal_context_init_stack_slot()` 失败、任务表已满或内存分配失败均返回失败，且不占用槽位/不泄漏已分配栈（动态创建失败会归还内存）。
 
